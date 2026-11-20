@@ -103,6 +103,7 @@ function Header() {
               [
                 { label: 'Settings', onClick: () => s.openModal({ type: 'settings' }), hint: 'Ctrl+,' },
                 { label: 'Cookies', onClick: () => s.openModal({ type: 'cookies' }) },
+                { label: 'Vault', onClick: () => s.openModal({ type: 'vault' }) },
                 { label: 'Keyboard shortcuts', onClick: () => s.openModal({ type: 'shortcuts' }) },
               ],
               'right'
@@ -147,6 +148,9 @@ function StatusBar() {
       </button>
       <button className="status-btn" onClick={() => s.openModal({ type: 'cookies' })}>
         <Icon name="cookie" size={12} /> Cookies
+      </button>
+      <button className="status-btn" onClick={() => s.openModal({ type: 'vault' })} title="Secrets for {{vault:name}}">
+        <Icon name="lock" size={12} /> Vault
       </button>
       <div className="spacer" />
       <span className="status-note">Local only · no cloud sync</span>

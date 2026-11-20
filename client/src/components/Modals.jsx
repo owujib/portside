@@ -10,7 +10,7 @@ export default function Modals() {
   const modal = useStore((s) => s.modal);
   const close = useStore((s) => s.closeModal);
   if (!modal) return null;
-  const C = { import: ImportModal, save: SaveModal, unsaved: UnsavedModal, confirm: ConfirmModal, prompt: PromptModal, cookies: CookiesModal, settings: SettingsModal, newEntity: NewEntityModal, workspaces: WorkspacesModal, shortcuts: ShortcutsModal, search: CommandPalette, compareResponses: CompareResponsesModal, move: MoveModal }[modal.type];
+  const C = { import: ImportModal, save: SaveModal, unsaved: UnsavedModal, confirm: ConfirmModal, prompt: PromptModal, cookies: CookiesModal, vault: VaultModal, settings: SettingsModal, newEntity: NewEntityModal, workspaces: WorkspacesModal, shortcuts: ShortcutsModal, search: CommandPalette, compareResponses: CompareResponsesModal, move: MoveModal }[modal.type];
   return C ? <C modal={modal} close={close} /> : null;
 }
 
@@ -294,6 +294,134 @@ function NewEntityModal({ modal, close }) {
   );
 }
 
+
+/** Vault: secrets for {{vault:name}} and pm.vault. Encrypted on disk, shared by all workspaces, never exported. */
+function VaultModal({ close }) {
+  const toast = useStore((s) => s.toast);
+  const settings = useStore((s) => s.settings);
+  const [rows, setRows] = useState(null);
+  const [reveal, setReveal] = useState({});
+  const [q, setQ] = useState('');
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    api.vault().then(setRows, (e) => toast(e.message, 'error'));
+  }, []);
+  const edit = (i, patch) => {
+    setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+    setDirty(true);
+  };
+  const save = async () => {
+    const keys = rows.filter((r) => r.key.trim()).map((r) => r.key.trim());
+    const dup = keys.find((k, i) => keys.indexOf(k) !== i);
+    if (dup) return toast(`"${dup}" is used twice. Secret names must be unique.`, 'error');
+    try {
+      const saved = await api.putVault(rows);
+      setRows(saved);
+      setDirty(false);
+      useStore.getState().setVaultKeys(saved);
+      toast('Vault saved', 'success');
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+  const shown = rows ? rows.map((r, i) => [r, i]).filter(([r]) => !q || r.key.toLowerCase().includes(q.toLowerCase())) : [];
+  return (
+    <Modal
+      title="Vault"
+      onClose={() => (dirty ? useStore.getState().openModal({ type: 'confirm', title: 'Discard vault changes?', message: 'Your changes to the vault have not been saved.', danger: true, confirmLabel: 'Discard', onConfirm: () => {} }) : close())}
+      width={860}
+      className="vault-modal"
+      footer={
+        <>
+          <span className="hint small">
+            Scripts: {settings?.vaultInScripts ? 'allowed (pm.vault)' : 'not allowed'} ·{' '}
+            <button className="link-btn" onClick={() => useStore.getState().openModal({ type: 'settings' })}>
+              change in Settings
+            </button>
+          </span>
+          <div className="spacer" />
+          <button className="btn" onClick={close}>
+            Close
+          </button>
+          <button className="btn btn-primary" disabled={!dirty} onClick={save}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <p className="hint">
+        Use a secret in any request as <code>{'{{vault:name}}'}</code>. Secrets are encrypted on this device, shared by all workspaces, and never exported or synced. With allowed domains set, a secret is only sent to those hosts (e.g. <code>api.example.com, *.example.org</code>).
+      </p>
+      <div className="row gap">
+        <input className="input small" placeholder="Filter secrets" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="spacer" />
+        <button
+          className="btn btn-sm"
+          onClick={() => {
+            setRows([...(rows || []), { id: Math.random().toString(36).slice(2), key: '', value: '', allowedDomains: '', enabled: true }]);
+            setDirty(true);
+          }}
+        >
+          Add secret
+        </button>
+      </div>
+      {rows === null ? (
+        <div className="hint">Loading…</div>
+      ) : (
+        <table className="kv-table vault-table">
+          <thead>
+            <tr>
+              <th className="kv-check" />
+              <th>Name</th>
+              <th>Value</th>
+              <th>Allowed domains</th>
+              <th className="kv-actions" />
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map(([r, i]) => (
+              <tr key={r.id} className={r.enabled === false ? 'disabled' : ''}>
+                <td className="kv-check">
+                  <input type="checkbox" checked={r.enabled !== false} onChange={(e) => edit(i, { enabled: e.target.checked })} aria-label={`Enable ${r.key}`} />
+                </td>
+                <td>
+                  <input className="plain mono" value={r.key} placeholder="name" onChange={(e) => edit(i, { key: e.target.value })} />
+                </td>
+                <td>
+                  <div className="kv-valcell">
+                    <input className="plain mono" type={reveal[r.id] ? 'text' : 'password'} value={r.value} placeholder="secret value" onChange={(e) => edit(i, { value: e.target.value })} autoComplete="off" />
+                    <IconButton icon={reveal[r.id] ? 'eyeOff' : 'eye'} title={reveal[r.id] ? 'Hide' : 'Show'} onClick={() => setReveal({ ...reveal, [r.id]: !reveal[r.id] })} />
+                  </div>
+                </td>
+                <td>
+                  <input className="plain" value={r.allowedDomains || ''} placeholder="any host" onChange={(e) => edit(i, { allowedDomains: e.target.value })} />
+                </td>
+                <td className="kv-actions">
+                  <IconButton
+                    icon="trash"
+                    title="Delete secret"
+                    onClick={() => {
+                      setRows(rows.filter((_, j) => j !== i));
+                      setDirty(true);
+                    }}
+                  />
+                </td>
+              </tr>
+            ))}
+            {!shown.length && (
+              <tr>
+                <td colSpan={5} className="vars-empty">
+                  {rows.length ? 'No secrets match.' : 'No secrets yet. Add one to use it as {{vault:name}}.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      )}
+    </Modal>
+  );
+}
+
 function CookiesModal({ close }) {
   const wid = useStore((s) => s.wid);
   const toast = useStore((s) => s.toast);
@@ -509,6 +637,13 @@ function SettingsModal({ close }) {
                 <div className="hint">When scripts set a variable, also copy the new value into its initial value. Off: scripts only change current values.</div>
               </div>
               <Toggle checked={!!s.persistVariables} onChange={(v) => set({ persistVariables: v })} />
+            </div>
+            <div className="setting">
+              <div>
+                <div className="setting-title">Allow scripts to use the vault</div>
+                <div className="hint">Lets pre-request and post-response scripts read and change vault secrets with pm.vault. {'{{vault:name}}'} in requests works either way.</div>
+              </div>
+              <Toggle checked={!!s.vaultInScripts} onChange={(v) => set({ vaultInScripts: v })} />
             </div>
             <div className="setting">
               <div className="setting-title">Save requests to history</div>

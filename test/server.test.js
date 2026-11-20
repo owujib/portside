@@ -349,3 +349,40 @@ test('OAuth 2.0: expired token is refreshed before sending and stored on the col
     srv.close();
   }
 });
+
+test('scripts: a failing pre-request script stops the send and errors say where they came from', async () => {
+  const col = { id: 'col-err', type: 'collection', name: 'Errs', variables: [], auth: { type: 'noauth' }, scripts: { pre: '', test: 'const ok = 1;\nundefinedThing.x;' }, items: [] };
+  const r1 = req({ id: 'req-err', name: 'Failing', url: BASE + '/echo/e', scripts: { pre: '// line 1\nthrow new Error("boom")', test: '' } });
+  col.items.push(r1);
+  await json('PUT', `/api/ws/${wid}/collections/col-err`, col);
+  const a = await json('POST', `/api/ws/${wid}/send`, { collectionId: 'col-err', request: r1 });
+  assert.equal(a.result.response, null, 'request was not sent');
+  assert.equal(a.result.error.code, 'PRE_REQUEST_SCRIPT_ERROR');
+  assert.deepEqual(
+    (({ name, message, line, event, sourceType, sourceId }) => ({ name, message, line, event, sourceType, sourceId }))(a.result.scriptErrors[0]),
+    { name: 'Error', message: 'boom', line: 2, event: 'prerequest', sourceType: 'request', sourceId: 'req-err' }
+  );
+  // collection-level post-response error: request is sent, error points at the collection script
+  const r2 = { ...r1, scripts: { pre: '', test: '' } };
+  const b = await json('POST', `/api/ws/${wid}/send`, { collectionId: 'col-err', request: r2 });
+  assert.equal(b.result.response.status, 200);
+  assert.deepEqual([b.result.scriptErrors[0].sourceType, b.result.scriptErrors[0].sourceId, b.result.scriptErrors[0].line, b.result.scriptErrors[0].event], ['collection', 'col-err', 2, 'test']);
+});
+
+test('vault: {{vault:name}} resolves only for allowed domains and is encrypted at rest', async () => {
+  const saved = await json('PUT', '/api/vault', { secrets: [{ key: 'apiKey', value: 'VAULT-SECRET-9', allowedDomains: '127.0.0.1' }, { key: 'other', value: 'O', allowedDomains: 'api.example.com' }] });
+  assert.equal(saved.length, 2);
+  const ok = await json('POST', `/api/ws/${wid}/send`, { request: req({ url: BASE + '/echo/v', headers: [{ key: 'X-Key', value: '{{vault:apiKey}}', enabled: true }] }) });
+  const body = JSON.parse(Buffer.from(ok.result.response.bodyBase64, 'base64').toString());
+  assert.equal(body.headers['x-key'], 'VAULT-SECRET-9');
+  // not an allowed domain: the reference stays unresolved and a warning is logged
+  const blocked = await json('POST', `/api/ws/${wid}/send`, { request: req({ url: BASE + '/echo/v', headers: [{ key: 'X-Key', value: '{{vault:other}}', enabled: true }] }) });
+  const body2 = JSON.parse(Buffer.from(blocked.result.response.bodyBase64, 'base64').toString());
+  assert.equal(body2.headers['x-key'], '{{vault:other}}');
+  assert.ok(blocked.result.console.some((l) => /not one of its allowed domains/.test(l.message)));
+  // the database never holds the secret in clear text
+  const dbFiles = fs.readdirSync(dataDir).filter((f) => f.startsWith('dispatch.db'));
+  const raw = dbFiles.map((f) => fs.readFileSync(path.join(dataDir, f)).toString('latin1')).join('');
+  assert.ok(!raw.includes('VAULT-SECRET-9'));
+  await json('PUT', '/api/vault', { secrets: [] });
+});

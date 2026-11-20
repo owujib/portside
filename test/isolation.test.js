@@ -69,7 +69,7 @@ test('escaping the vm sandbox cannot write files or start programs', async () =>
 test('an infinite loop is stopped and the host is replaced', async () => {
   const t0 = Date.now();
   const out = await runScript('while (true) {}', { event: 'test', scopes: createScopes(), work: { headers: [], body: {} }, info: {}, timeoutMs: 500 });
-  assert.match(out.errors[0], /timed out/i);
+  assert.match(out.errors[0].message ?? out.errors[0], /timed out/i);
   assert.ok(Date.now() - t0 < 6000);
   const again = await runScript("pm.test('ok', () => {})", { event: 'test', scopes: createScopes(), work: { headers: [], body: {} }, info: {} });
   assert.equal(again.tests[0].passed, true);

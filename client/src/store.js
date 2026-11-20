@@ -73,6 +73,7 @@ export const useStore = create((set, get) => ({
     const saved = LS.get('wid', null);
     const wid = workspaces.some((w) => w.id === saved) ? saved : workspaces[0].id;
     set({ workspaces, settings });
+    get().loadVaultKeys();
     await get().loadWorkspace(wid);
     set({ ready: true });
   },
@@ -592,6 +593,33 @@ export const useStore = create((set, get) => ({
       const c = await get().mutateCollection(collectionId, (col) => (col.variables = upsert(col.variables || [])));
       get().syncTab('collection', c.id, collectionDraft(c));
     } else await get().putGlobals(upsert(get().globals.values || []));
+  },
+
+  /** Opens the script that raised `err` (from a send in tab `tabId`) with the cursor on the failing line. */
+  openScriptError(err, tabId) {
+    const kind = err.event === 'test' ? 'test' : 'pre';
+    const goTo = { kind, line: err.line, column: err.column, nonce: Date.now() };
+    const t = get().tabs.find((x) => x.id === tabId);
+    if (err.sourceType === 'request' && t && (t.refId === err.sourceId || !t.collectionId)) {
+      get().activateTab(t.id);
+      return get().setTabUi(t.id, { reqTab: 'scripts', scriptTab: kind, goTo });
+    }
+    const colId = t?.collectionId;
+    if (!colId) return;
+    get().openItem(colId, err.sourceId);
+    const active = get().activeTabId;
+    const at = get().tabs.find((x) => x.id === active);
+    get().setTabUi(active, at?.kind === 'request' ? { reqTab: 'scripts', scriptTab: kind, goTo } : { tab: 'scripts', scriptTab: kind, goTo });
+  },
+
+  vaultKeys: [],
+  setVaultKeys(list) {
+    set({ vaultKeys: (list || []).filter((x) => x.enabled !== false).map((x) => x.key) });
+  },
+  async loadVaultKeys() {
+    try {
+      get().setVaultKeys(await api.vault());
+    } catch {}
   },
 
   setActiveEnv(id) {

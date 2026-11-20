@@ -14,14 +14,15 @@ const langs = {
   html: () => html(),
 };
 
-export default function CodeEditor({ value, onChange, lang = 'text', readOnly = false, height = '100%', placeholder, wrap = true, minHeight, className = '', onCreateEditor }) {
+export default function CodeEditor({ value, onChange, lang = 'text', readOnly = false, height = '100%', placeholder, wrap = true, minHeight, className = '', onCreateEditor, extensions: extra }) {
   const theme = useStore((s) => s.theme);
   const extensions = useMemo(() => {
     const ext = [];
     if (langs[lang]) ext.push(langs[lang]());
     if (wrap) ext.push(EditorView.lineWrapping);
+    if (extra) ext.push(...[].concat(extra));
     return ext;
-  }, [lang, wrap]);
+  }, [lang, wrap, extra]);
   return (
     <CodeMirror
       className={'code-editor ' + className}

@@ -111,7 +111,15 @@ export function CollectionEditor({ tab }) {
                 ]}
               />
               <p className="hint">Runs for every request in this {isCol ? 'collection' : 'folder'} (before the request-level script).</p>
-              <ScriptEditor key={ui.scriptTab || 'pre'} kind={ui.scriptTab || 'pre'} value={d.scripts?.[ui.scriptTab || 'pre'] || ''} onChange={(v) => update((x) => void (x.scripts = { ...x.scripts, [ui.scriptTab || 'pre']: v }))} />
+              <ScriptEditor
+                key={ui.scriptTab || 'pre'}
+                kind={ui.scriptTab || 'pre'}
+                value={d.scripts?.[ui.scriptTab || 'pre'] || ''}
+                onChange={(v) => update((x) => void (x.scripts = { ...x.scripts, [ui.scriptTab || 'pre']: v }))}
+                collectionId={tab.collectionId}
+                goTo={ui.goTo?.kind === (ui.scriptTab || 'pre') ? ui.goTo : null}
+                onGoToDone={() => setTabUi(tab.id, { goTo: null })}
+              />
             </div>
           )}
           {t === 'runs' && <RunsTab collectionId={tab.collectionId} />}

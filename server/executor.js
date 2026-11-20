@@ -235,6 +235,32 @@ export function applyAuthUpdate(col, update) {
   return true;
 }
 
+/** "api.example.com, *.example.org, https://x.io" -> does `host` match? Empty list = any host. */
+export function hostAllowed(list, host) {
+  const pats = String(list || '')
+    .split(/[\s,]+/)
+    .map((p) => p.replace(/^[a-z]+:\/\//i, '').split(/[/:]/)[0].toLowerCase())
+    .filter(Boolean);
+  if (!pats.length) return true;
+  if (!host) return false;
+  return pats.some((p) => (p.startsWith('*.') ? host === p.slice(2) || host.endsWith(p.slice(1)) : host === p));
+}
+
+/** pm.vault backend (only handed to scripts when "Allow scripts to use the vault" is on). */
+function vaultApi(store) {
+  return {
+    get: (k) => store.vault().find((x) => x.key === k && x.enabled !== false)?.value,
+    set: (k, v) => {
+      const list = store.vault();
+      const ex = list.find((x) => x.key === k);
+      if (ex) ex.value = String(v ?? '');
+      else list.push({ key: String(k), value: String(v ?? ''), allowedDomains: '', enabled: true });
+      store.setVault(list);
+    },
+    unset: (k) => store.setVault(store.vault().filter((x) => x.key !== k)),
+  };
+}
+
 export async function executeRequest(opts) {
   const { store, wid, item, chain = [], scopes, environmentName, info = {}, signal } = opts;
   const result = {
@@ -264,16 +290,19 @@ export async function executeRequest(opts) {
     headers: item.headers || [],
     body: item.body || { mode: 'none' },
     auth: item.auth,
+    pathVars: item.pathVars || [],
   });
   const jar = store.jar(wid);
   const scriptTimeout = 60000;
   const sendRequest = (def) => sendSimple(store, wid, def, signal);
   const fullInfo = { ...info, requestName: item.name, requestId: item.id, collectionName: chain[0]?.name };
-  const ctx = (event, response) => ({ event, scopes, work, response, info: fullInfo, jar, sendRequest, log, environmentName, timeoutMs: scriptTimeout });
+  const vault = store.settings.vaultInScripts ? vaultApi(store) : undefined;
+  const ctx = (event, response) => ({ event, scopes, work, response, info: fullInfo, jar, sendRequest, log, environmentName, timeoutMs: scriptTimeout, vault });
 
-  const absorb = (r) => {
+  // which script failed: event + the request/folder/collection it belongs to (so the UI can open it)
+  const absorb = (r, node, event) => {
     result.tests.push(...r.tests);
-    result.scriptErrors.push(...r.errors);
+    for (const e of r.errors) result.scriptErrors.push({ ...(typeof e === 'string' ? { name: 'Error', message: e, line: null, column: null } : e), event, sourceId: node.id, sourceName: node.name, sourceType: node === item ? 'request' : node.type || 'collection' });
     if (r.nextRequest !== undefined) result.nextRequest = r.nextRequest;
     if (r.visualizer) result.visualizerSpec = r.visualizer;
     return r;
@@ -283,7 +312,15 @@ export async function executeRequest(opts) {
   for (const node of [...chain, item]) {
     const code = node.scripts?.pre;
     if (!code) continue;
-    const r = absorb(await runScript(code, ctx('prerequest')));
+    const r = absorb(await runScript(code, ctx('prerequest')), node, 'prerequest');
+    if (r.errors.length) {
+      // like Postman: a failing pre-request script stops the request from being sent
+      const e = result.scriptErrors.at(-1);
+      const where = `${e.sourceType === 'request' ? 'request' : e.sourceType} "${e.sourceName}"`;
+      result.error = { message: `The pre-request script of ${where} failed, so the request was not sent. ${e.name}: ${e.message}${e.line ? ` (line ${e.line})` : ''}`, code: 'PRE_REQUEST_SCRIPT_ERROR' };
+      log({ level: 'error', message: result.error.message, ts: Date.now(), request: item.name });
+      return finish(result);
+    }
     if (r.skipRequest) {
       result.skipped = true;
       log({ level: 'info', message: `Request "${item.name}" skipped by pm.execution.skipRequest()`, ts: Date.now() });
@@ -291,12 +328,30 @@ export async function executeRequest(opts) {
     }
   }
 
+  // {{vault:name}}: resolved from the encrypted vault; a secret with allowed domains is only used for those hosts
+  const baseLookup = scopes.lookup;
+  const vaultList = store.vault();
+  let requestHost = null;
+  if (vaultList.length)
+    scopes.lookup = (name) => {
+      if (!name.startsWith('vault:')) return baseLookup(name);
+      const v = vaultList.find((x) => x.key === name.slice(6) && x.enabled !== false);
+      if (!v) return undefined;
+      if (!hostAllowed(v.allowedDomains, requestHost)) {
+        log({ level: 'warn', message: `Vault secret "${v.key}" was not used: ${requestHost ? requestHost + ' is not one of its allowed domains' : 'it is limited to allowed domains and cannot be used in the URL host'}.`, ts: Date.now() });
+        return undefined;
+      }
+      return v.value;
+    };
   const resolve = scopes.resolve;
   try {
     // ---- URL
-    const pv = (item.pathVars || []).map((v) => ({ ...v, value: resolve(v.value ?? '') }));
+    const pv = (work.pathVars || []).map((v) => ({ ...v, value: resolve(v.value ?? '') }));
     let url = resolve(applyPathVars(work.url, pv, encodeURIComponent));
     url = url.trim();
+    try {
+      requestHost = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : 'http://' + url).hostname.toLowerCase();
+    } catch {}
     const unresolved = url.match(/^[^/?#]*\{\{([^{}]+)\}\}/);
     if (unresolved) throw Object.assign(new Error(`Variable {{${unresolved[1]}}} is not defined. Select an environment or define it in the collection/globals.`), { code: 'UNRESOLVED_VARIABLE' });
 
@@ -373,11 +428,13 @@ export async function executeRequest(opts) {
     for (const node of [...chain, item]) {
       const code = node.scripts?.test;
       if (!code) continue;
-      absorb(await runScript(code, { ...ctx('test', res), work: sentWork }));
+      absorb(await runScript(code, { ...ctx('test', res), work: sentWork }), node, 'test');
     }
   } catch (e) {
     result.error = { message: e.message, code: e.code || null };
     log({ level: 'error', message: `${work.method} ${work.url} failed: ${e.message}`, ts: Date.now(), request: item.name });
+  } finally {
+    scopes.lookup = baseLookup;
   }
   return finish(result);
 }

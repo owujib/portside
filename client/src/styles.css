@@ -1010,3 +1010,14 @@ input.plain:focus { background: var(--bg-input); box-shadow: inset 0 0 0 1px var
 .token-details { display: grid; grid-template-columns: 120px 1fr; gap: 2px 12px; margin: 6px 0 2px 4px; font-size: 12px; }
 .token-details dt { color: var(--content-color-secondary); }
 .token-details dd { margin: 0; }
+
+/* ---------- Phase 7: scripting ---------- */
+.script-errors { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.script-errors.compact { margin: 8px 0 4px; text-align: left; width: 100%; max-width: 720px; }
+.script-error { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid rgba(235, 32, 19, 0.35); border-radius: 4px; background: rgba(235, 32, 19, 0.06); }
+.script-error-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; word-break: break-word; }
+.script-error .btn { flex: none; }
+.script-error-banner { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 12px; border: 0; border-bottom: 1px solid rgba(235, 32, 19, 0.3); background: rgba(235, 32, 19, 0.08); color: var(--content-color-primary); font-size: 12px; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.script-error-banner .link-btn { margin-left: auto; }
+.vault-table td input.plain { width: 100%; height: 30px; padding: 0 8px; }
+.vault-modal .modal-foot { align-items: center; gap: 8px; }

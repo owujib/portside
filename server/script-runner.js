@@ -86,6 +86,11 @@ async function hostCall(ctx, op, args) {
       const r = await ctx.sendRequest(def);
       return { status: r.status, statusText: r.statusText, headers: r.headers, body: r.body, timings: r.timings };
     }
+    case 'vault.get':
+    case 'vault.set':
+    case 'vault.unset':
+      if (!ctx.vault) throw new Error('Vault access from scripts is turned off.');
+      return (await ctx.vault[op.slice(6)](...args)) ?? null;
     case 'jar.getCookies':
       return jar ? (await jar.getCookies(args[0])).map((c) => ({ key: c.key, value: c.value, domain: c.domain, path: c.path, httpOnly: c.httpOnly, secure: c.secure })) : [];
     case 'jar.setCookie':
@@ -120,7 +125,7 @@ export async function runScript(code, ctx) {
     await h.ready;
   } catch (e) {
     stopScriptHost();
-    return { ...empty, errors: [`Could not start the script sandbox: ${e.message}`] };
+    return { ...empty, errors: [{ name: 'SandboxError', message: `Could not start the script sandbox: ${e.message}`, line: null, column: null }] };
   }
   const id = nextRun++;
   const timeoutMs = ctx.timeoutMs || 60000;
@@ -139,13 +144,13 @@ export async function runScript(code, ctx) {
     // the child enforces timeoutMs itself; this is the backstop for a script that blocks the event loop
     const killer = setTimeout(() => {
       h.proc.kill();
-      end({ ...empty, errors: [`Script timed out after ${timeoutMs} ms`] });
+      end({ ...empty, errors: [{ name: 'TimeoutError', message: `Script timed out after ${timeoutMs} ms`, line: null, column: null }] });
     }, timeoutMs + 3000);
     h.runs.set(id, {
       ctx,
-      fail: (e) => end({ ...empty, errors: [e.message] }),
+      fail: (e) => end({ ...empty, errors: [{ name: 'SandboxError', message: e.message, line: null, column: null }] }),
       finish: (m) => {
-        if (m.fatal) return end({ ...empty, errors: [m.fatal] });
+        if (m.fatal) return end({ ...empty, errors: [{ name: 'SandboxError', message: m.fatal.split('\n')[0], line: null, column: null }] });
         for (const s of SCOPES) {
           const target = ctx.scopes[s];
           target.values.splice(0, target.values.length, ...m.vars[s].values);
@@ -159,6 +164,6 @@ export async function runScript(code, ctx) {
       },
     });
     const response = ctx.response ? { status: ctx.response.status, statusText: ctx.response.statusText, headers: ctx.response.headers, body: ctx.response.body, timings: ctx.response.timings } : null;
-    h.proc.send({ type: 'run', id, code, event: ctx.event, vars, work: ctx.work, response, info: ctx.info, environmentName: ctx.environmentName, timeoutMs });
+    h.proc.send({ type: 'run', id, code, event: ctx.event, vars, work: ctx.work, response, info: ctx.info, environmentName: ctx.environmentName, timeoutMs, vault: !!ctx.vault });
   });
 }

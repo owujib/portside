@@ -8,6 +8,7 @@
 // Legacy JSON data (v0.1/v0.2) is imported automatically on first start and kept as a backup folder.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { DatabaseSync, backup } from 'node:sqlite';
 import { CookieJar } from 'tough-cookie';
 import { uid, newEnvironment } from '../shared/model.js';
@@ -31,6 +32,7 @@ const defaultSettings = () => ({
   certificates: { ca: null, clients: [] }, // clients: [{host, cert:{fileId}, key:{fileId}, pfx:{fileId}, passphrase}]
   historyEnabled: true,
   persistVariables: false, // copy script-set current values into initial values
+  vaultInScripts: false, // pm.vault in scripts (off by default, like Postman)
 });
 
 // Ordered schema migrations. Never edit a shipped migration; append a new one.
@@ -411,6 +413,20 @@ export class Store {
     if (!this.hasWorkspace(wid)) return;
     const data = this.cipher.encrypt(JSON.stringify(this.jar(wid).serializeSync()));
     this.db.prepare('INSERT INTO cookies (wid, data) VALUES (?, ?) ON CONFLICT(wid) DO UPDATE SET data = excluded.data').run(wid, data);
+  }
+
+  // ---- vault: secrets for {{vault:name}} and pm.vault, encrypted as one blob, shared by all workspaces ----
+  vault() {
+    const rec = this.readSetting('vault');
+    const list = rec?.data ? this.cipher.decrypt(rec.data) : [];
+    return Array.isArray(list) ? list : [];
+  }
+  setVault(list) {
+    const clean = (Array.isArray(list) ? list : [])
+      .filter((x) => x && typeof x.key === 'string' && x.key.trim())
+      .map((x) => ({ id: x.id || crypto.randomUUID(), key: x.key.trim(), value: String(x.value ?? ''), allowedDomains: String(x.allowedDomains ?? ''), enabled: x.enabled !== false }));
+    this.writeSetting('vault', { data: this.cipher.encrypt(clean) });
+    return clean;
   }
 
   // ---- settings ----

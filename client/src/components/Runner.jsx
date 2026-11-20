@@ -3,6 +3,7 @@ import { findItem, flattenRequests, walk } from '@shared/model.js';
 import { useStore } from '../store.js';
 import { api, downloadBlob } from '../api.js';
 import { Select, Toggle, MethodBadge, fmtMs, fmtBytes, statusClass, SubTabs } from './ui.jsx';
+import { ScriptErrors } from './ResponsePane.jsx';
 
 export function parseCsv(text) {
   const rows = [];
@@ -277,11 +278,7 @@ export default function Runner({ tab }) {
                         {t.error && <span className="test-err"> | {t.error}</span>}
                       </div>
                     ))}
-                    {r.scriptErrors?.map((e, j) => (
-                      <pre key={j} className="mono small bad">
-                        {e}
-                      </pre>
-                    ))}
+                    <ScriptErrors errors={r.scriptErrors} tabId={tab.id} compact />
                     {open === key && (
                       <div className="run-detail">
                         <div className="section-title">Request</div>

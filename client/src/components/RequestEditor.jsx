@@ -335,6 +335,9 @@ export default function RequestEditor({ tab }) {
                       kind={ui.scriptTab || 'pre'}
                       value={draft.scripts[ui.scriptTab || 'pre']}
                       onChange={(v) => update((d) => void (d.scripts[ui.scriptTab || 'pre'] = v))}
+                      collectionId={tab.collectionId}
+                      goTo={ui.goTo?.kind === (ui.scriptTab || 'pre') ? ui.goTo : null}
+                      onGoToDone={() => setTabUi(tab.id, { goTo: null })}
                     />
                   </div>
                 )}

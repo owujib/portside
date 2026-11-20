@@ -46,6 +46,7 @@ async function run(msg) {
     environmentName: msg.environmentName,
     timeoutMs: msg.timeoutMs,
     jar,
+    vault: msg.vault ? { get: (k) => call(msg.id, 'vault.get', k).then((v) => v ?? undefined), set: (k, v) => call(msg.id, 'vault.set', k, v), unset: (k) => call(msg.id, 'vault.unset', k) } : undefined,
     sendRequest: async (def) => fixRes(await call(msg.id, 'sendRequest', def)),
     log: (entry) => process.send({ type: 'log', id: msg.id, entry }),
   });

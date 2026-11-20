@@ -388,6 +388,9 @@ app.get('/api/files/:id', wrap((req, res) => {
 
 // ---------------- settings ----------------
 app.get('/api/settings', (req, res) => res.json(store.settings));
+// vault (all workspaces share it; values never leave this machine except to the UI of this app)
+app.get('/api/vault', (req, res) => res.json(store.vault()));
+app.put('/api/vault', (req, res) => res.json(store.setVault(req.body?.secrets)));
 app.put('/api/settings', (req, res) => res.json(store.updateSettings(req.body)));
 
 // ---------------- OAuth 2.0 helpers ----------------

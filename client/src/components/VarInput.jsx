@@ -12,6 +12,7 @@ export function useVars(collectionIdOverride) {
   const col = useStore((s) => s.collections.find((c) => c.id === collectionId));
   const env = useStore((s) => s.environments.find((e) => e.id === s.activeEnvId));
   const globals = useStore((s) => s.globals);
+  const vaultKeys = useStore((s) => s.vaultKeys);
   return useMemo(() => {
     const layers = [
       ['Environment', env?.values || []],
@@ -20,6 +21,7 @@ export function useVars(collectionIdOverride) {
     ];
     const lookup = (name) => {
       if (name.startsWith('$')) return dynamicVariables[name.slice(1)] ? { value: '(dynamic)', scope: 'Dynamic' } : undefined;
+      if (name.startsWith('vault:')) return vaultKeys.includes(name.slice(6)) ? { value: '••••••', scope: 'Vault', secret: true } : undefined;
       for (const [scope, vals] of layers) {
         for (let i = vals.length - 1; i >= 0; i--) if (vals[i].key === name && vals[i].enabled !== false) return { value: vals[i].value, scope, secret: vals[i].type === 'secret' };
       }
@@ -33,9 +35,10 @@ export function useVars(collectionIdOverride) {
           seen.add(v.key);
           names.push({ name: v.key, scope, value: v.type === 'secret' ? '••••••' : String(v.value ?? '') });
         }
+    for (const k of vaultKeys) names.push({ name: 'vault:' + k, scope: 'Vault', value: '••••••' });
     for (const k of Object.keys(dynamicVariables)) names.push({ name: '$' + k, scope: 'Dynamic', value: '' });
-    return { lookup, names, resolve: (s) => String(s ?? '').replace(VAR_RE, (m, n) => { const r = lookup(n.trim()); return r && r.scope !== 'Dynamic' ? String(r.value) : m; }) };
-  }, [col?.variables, env?.values, globals?.values]);
+    return { lookup, names, resolve: (s) => String(s ?? '').replace(VAR_RE, (m, n) => { const r = lookup(n.trim()); return r && r.scope !== 'Dynamic' && r.scope !== 'Vault' ? String(r.value) : m; }) };
+  }, [col?.variables, env?.values, globals?.values, vaultKeys]);
 }
 
 function Highlighted({ text, lookup }) {
@@ -260,7 +263,20 @@ function VarPopover({ name, rect, onEnter, onLeave, onClose, popRef }) {
         <span className={`var-pop-badge ${r ? (dynamic ? 'dyn' : 'ok') : 'missing'}`}>{dynamic ? 'Dynamic' : r ? (r.scope === 'Environment' ? envName || 'Environment' : r.scope) : 'Unresolved'}</span>
         <span className="mono var-pop-name">{name}</span>
       </div>
-      {dynamic ? (
+      {name.startsWith('vault:') ? (
+        <div className="hint">
+          {r ? 'Vault secret: its value is added when the request is sent and is never shown here.' : `No vault secret named "${name.slice(6)}".`}{' '}
+          <button
+            className="link-btn"
+            onClick={() => {
+              onClose();
+              useStore.getState().openModal({ type: 'vault' });
+            }}
+          >
+            Open Vault
+          </button>
+        </div>
+      ) : dynamic ? (
         <div className="hint">{r ? 'Generates a new value every time the request is sent.' : 'Unknown dynamic variable.'}</div>
       ) : (
         <>

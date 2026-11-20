@@ -10,9 +10,43 @@ import _ from 'lodash';
 import CryptoJS from 'crypto-js';
 import Ajv from 'ajv';
 import { XMLParser } from 'fast-xml-parser';
+import { parse as csvParseSync } from 'csv-parse/sync';
+import path from 'node:path';
+import assert from 'node:assert';
+import events from 'node:events';
+import querystring from 'node:querystring';
+import { StringDecoder } from 'node:string_decoder';
 import { interpolate, layeredLookup, freezeInitial } from '../shared/variables.js';
 import { parseQuery, splitUrl, buildQuery } from '../shared/url.js';
 import { uid } from '../shared/model.js';
+
+// ---------------- tv4 (JSON schema) adapter on top of Ajv ----------------
+// Postman still ships tv4 for old scripts. This keeps its API (validate/validateResult/validateMultiple/error)
+// and validates with Ajv; schemas that only draft-04 understands may behave slightly differently.
+const tv4Shim = (() => {
+  const ajv = new Ajv({ allErrors: true, strict: false });
+  const toErr = (e) => e && { message: e.message, dataPath: e.instancePath, schemaPath: e.schemaPath, params: e.params };
+  const api = {
+    error: null,
+    missing: [],
+    validate(data, schema) {
+      const v = ajv.compile(schema);
+      const ok = v(data);
+      api.error = ok ? null : toErr(v.errors[0]);
+      return ok;
+    },
+    validateResult(data, schema) {
+      const valid = api.validate(data, schema);
+      return { valid, error: api.error, missing: [] };
+    },
+    validateMultiple(data, schema) {
+      const v = ajv.compile(schema);
+      const valid = v(data);
+      return { valid, errors: valid ? [] : v.errors.map(toErr), missing: [] };
+    },
+  };
+  return api;
+})();
 
 // ---------------- variable scopes ----------------
 
@@ -183,6 +217,20 @@ export function makeResponse(res) {
       return parsed;
     },
     cookies: makeCookieList(res.headers),
+    size: () => {
+      const header = res.headersSize ?? res.headers.reduce((n, [k, v]) => n + k.length + String(v).length + 4, 0);
+      return { body: res.body.length, header, total: res.body.length + header };
+    },
+    contentInfo: () => {
+      const ct = headers.get('content-type') || '';
+      const disp = headers.get('content-disposition') || '';
+      const name = (/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disp) || [])[1];
+      const mimeType = ct.split(';')[0].trim() || 'text/plain';
+      const charset = (/charset=([^;]+)/i.exec(ct) || [])[1]?.trim() || 'utf8';
+      const ext = { 'application/json': 'json', 'text/html': 'html', 'text/xml': 'xml', 'application/xml': 'xml', 'text/plain': 'txt', 'image/png': 'png', 'image/jpeg': 'jpg', 'application/pdf': 'pdf' }[mimeType] || mimeType.split('/')[1] || 'bin';
+      return { mimeType, mimeFormat: mimeType.split('/')[0], charset, fileExtension: ext, fileName: name ? decodeURIComponent(name) : 'response.' + ext };
+    },
+    dataURI: () => `data:${(headers.get('content-type') || 'application/octet-stream').split(';')[0]};base64,${res.body.toString('base64')}`,
   };
   Object.defineProperty(r, 'to', { get: () => chai.expect(r).to });
   return r;
@@ -351,6 +399,34 @@ function makeRequestApi(work) {
         work.url = base + (q ? '?' + q : '') + hash;
       });
     },
+    get port() {
+      return (work.url.replace(/^[a-z]+:\/\//i, '').split(/[/?#]/)[0].match(/:(\d+)$/) || [])[1] || '';
+    },
+    get hash() {
+      return splitUrl(work.url).hash.replace(/^#/, '');
+    },
+    /** path variables (:id) as a property list; changes apply to the request */
+    get variables() {
+      work.pathVars ||= [];
+      return new PropertyList(work.pathVars);
+    },
+    getPathWithQuery: () => {
+      const q = splitUrl(work.url).query;
+      return url.getPath() + (q ? '?' + q : '');
+    },
+    getRemote: (forcePort) => {
+      const port = url.port || (forcePort ? (url.protocol === 'https' ? '443' : '80') : '');
+      return url.getHost() + (port ? ':' + port : '');
+    },
+    getOAuth1BaseUrl: () => `${url.protocol || 'http'}://${url.getRemote()}${url.getPath()}`,
+    addQueryParams: (params) => {
+      const q = url.query;
+      for (const x of [].concat(params)) q.add(typeof x === 'string' ? Object.fromEntries([['key', x.split('=')[0]], ['value', x.split('=').slice(1).join('=')]]) : x);
+    },
+    removeQueryParams: (names) => {
+      const q = url.query;
+      for (const n of [].concat(names)) q.remove(typeof n === 'string' ? n : n.key);
+    },
   };
   const body = {
     get mode() {
@@ -455,11 +531,17 @@ export async function runScript(code, ctx) {
   });
 
   const track = (p) => {
-    pending.push(p.catch((e) => out.errors.push(String(e?.stack || e))));
+    pending.push(p.catch((e) => out.errors.push(describeError(e))));
     return p;
   };
 
   const jar = ctx.jar;
+  const vaultCall = (op, ...args) =>
+    track(
+      ctx.vault
+        ? Promise.resolve(ctx.vault[op](...args))
+        : Promise.reject(new Error('Vault access from scripts is turned off. Turn on "Allow scripts to use the vault" in Settings › General.'))
+    );
   const cbify = (p, cb) => {
     const q = p.then(
       (v) => (cb ? cb(null, v) : v),
@@ -539,7 +621,16 @@ export async function runScript(code, ctx) {
       skipRequest: () => {
         if (ctx.event === 'prerequest') out.skipRequest = true;
       },
-      location: [ctx.info?.collectionName, ctx.info?.requestName].filter(Boolean),
+      location: Object.assign([ctx.info?.collectionName, ctx.info?.requestName].filter(Boolean), { current: ctx.info?.requestName ?? '' }),
+    },
+    // Vault: secrets kept encrypted on this device. Scripts can only use it when the setting allows it.
+    vault: {
+      get: (k) => vaultCall('get', k),
+      set: (k, v) => vaultCall('set', k, v),
+      unset: (k) => vaultCall('unset', k),
+    },
+    require: (name) => {
+      throw new Error(`pm.require("${name}"): package libraries are a Postman cloud feature and are not available in Dispatch. Use require() for the bundled modules (${Object.keys(modules).join(', ')}).`);
     },
     visualizer: {
       set: (template, data, options) => (out.visualizer = { template: String(template), data, options }),
@@ -596,7 +687,16 @@ export async function runScript(code, ctx) {
     util: { inspect: util.inspect, format: util.format },
     xml2js: { parseString: (xml, opts, cb) => ((cb = typeof opts === 'function' ? opts : cb), cb(null, xmlParser.parse(xml))) },
     'fast-xml-parser': { XMLParser },
+    'csv-parse/lib/sync': csvParseSync,
+    'csv-parse/sync': { parse: csvParseSync },
+    tv4: tv4Shim,
+    path,
+    assert,
+    events,
+    querystring,
+    string_decoder: { StringDecoder },
   };
+  const unbundled = { moment: 'Use Date or Intl.DateTimeFormat instead.', cheerio: 'Use xml2Json() or a regular expression for simple HTML.', 'postman-collection': '' };
 
   const sandbox = {
     pm,
@@ -604,6 +704,7 @@ export async function runScript(code, ctx) {
     console: sconsole,
     require: (n) => {
       if (modules[n]) return modules[n];
+      if (n in unbundled) throw new Error(`Module '${n}' is not bundled with Dispatch. ${unbundled[n]}`.trim());
       throw new Error(`Module '${n}' is not available in the sandbox. Available: ${Object.keys(modules).join(', ')}`);
     },
     _,
@@ -626,7 +727,7 @@ export async function runScript(code, ctx) {
         try {
           fn(...args);
         } catch (e) {
-          out.errors.push(String(e?.stack || e));
+          out.errors.push(describeError(e));
         }
         resolve();
       }, ms);
@@ -686,7 +787,7 @@ export async function runScript(code, ctx) {
       clearTimeout(timeoutHandle);
     }
   } catch (e) {
-    out.errors.push(e?.stack ? cleanStack(e) : String(e));
+    out.errors.push(describeError(e));
   } finally {
     for (const h of timers) {
       clearTimeout(h);
@@ -694,14 +795,27 @@ export async function runScript(code, ctx) {
     }
   }
   for (const [name, passed] of Object.entries(legacyTests)) out.tests.push({ name, passed: !!passed, error: passed ? null : 'Assertion failed', skipped: false });
-  for (const e of out.errors) ctx.log?.({ level: 'error', message: `${ctx.event === 'test' ? 'Test' : 'Pre-request'} script error: ${e}`, ts: Date.now(), event: ctx.event, request: ctx.info?.requestName });
+  for (const e of out.errors) ctx.log?.({ level: 'error', message: `${ctx.event === 'test' ? 'Post-response' : 'Pre-request'} script error: ${formatScriptError(e)}`, ts: Date.now(), event: ctx.event, request: ctx.info?.requestName });
   return out;
 }
 
-function cleanStack(e) {
-  const lines = String(e.stack).split('\n');
-  const keep = lines.filter((l, i) => i === 0 || /-(prerequest|test)\.js/.test(l));
-  return keep.join('\n');
+/**
+ * Script error as a plain record: { name, message, line, column } with the line/column inside the user's
+ * script (1-based), or null when unknown. Internal frames of the sandbox are never exposed.
+ */
+export function describeError(e) {
+  const name = e?.name || 'Error';
+  const message = e?.message != null ? String(e.message) : String(e);
+  const stack = String(e?.stack || '');
+  // runtime errors: "at <name>-test.js:3:7"; syntax errors: first stack line is "<name>-test.js:3"
+  const m = /-(?:prerequest|test)\.js:(\d+)(?::(\d+))?/.exec(stack);
+  return { name, message, line: m ? Number(m[1]) : null, column: m?.[2] ? Number(m[2]) : null };
+}
+
+export function formatScriptError(e) {
+  if (typeof e === 'string') return e;
+  const where = e.line ? ` (line ${e.line}${e.column ? `, column ${e.column}` : ''})` : '';
+  return `${e.name}: ${e.message}${where}`;
 }
 
 function normalizeSendDef(def) {

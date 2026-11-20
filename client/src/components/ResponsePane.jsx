@@ -149,7 +149,44 @@ function TimingCard({ r }) {
   );
 }
 
-function Tests({ tests, scriptErrors }) {
+
+/** Script errors with where they came from; "Open script" jumps to the failing line. */
+export function ScriptErrors({ errors, tabId, compact = false }) {
+  if (!errors?.length) return null;
+  const s = useStore.getState();
+  return (
+    <div className={`script-errors ${compact ? 'compact' : ''}`}>
+      {errors.map((e, i) => {
+        if (typeof e === 'string')
+          return (
+            <div key={i} className="script-error">
+              <span className="test-badge fail">ERROR</span>
+              <pre className="mono small">{e}</pre>
+            </div>
+          );
+        const where = `${e.event === 'test' ? 'Post-response' : 'Pre-request'} script · ${e.sourceType === 'request' ? '' : e.sourceType + ' '}${e.sourceName || ''}${e.line ? ` · line ${e.line}${e.column ? ':' + e.column : ''}` : ''}`;
+        return (
+          <div key={i} className="script-error">
+            <span className="test-badge fail">ERROR</span>
+            <div className="script-error-body">
+              <div className="mono small">
+                <b>{e.name}</b>: {e.message}
+              </div>
+              <div className="hint small">{where}</div>
+            </div>
+            {e.sourceId && (
+              <button className="btn btn-sm btn-secondary" onClick={() => s.openScriptError(e, tabId)}>
+                Open script
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Tests({ tests, scriptErrors, tabId }) {
   const [filter, setFilter] = useState('all');
   const shown = tests.filter((t) => filter === 'all' || (filter === 'passed' ? t.passed && !t.skipped : filter === 'skipped' ? t.skipped : !t.passed));
   return (
@@ -165,12 +202,7 @@ function Tests({ tests, scriptErrors }) {
           { id: 'failed', label: 'Failed' },
         ]}
       />
-      {scriptErrors?.map((e, i) => (
-        <div key={i} className="test-row fail">
-          <span className="test-badge fail">ERROR</span>
-          <pre className="mono small">{e}</pre>
-        </div>
-      ))}
+      <ScriptErrors errors={scriptErrors} tabId={tabId} />
       {shown.length === 0 && !scriptErrors?.length && <div className="hint center">No tests {filter !== 'all' ? filter : ''}. Write tests in the Scripts › Post-response tab.</div>}
       {shown.map((t, i) => (
         <div key={i} className={`test-row ${t.skipped ? 'skip' : t.passed ? 'pass' : 'fail'}`}>
@@ -264,7 +296,7 @@ export default function ResponsePane({ tab }) {
         </Empty>
       </div>
     );
-  if (result.error && !result.response) return <SendError tab={tab} error={result.error} url={result.request?.url || tab.draft?.url} />;
+  if (result.error && !result.response) return <SendError tab={tab} error={result.error} url={result.request?.url || tab.draft?.url} scriptErrors={result.scriptErrors} />;
 
   const r = result.response;
   const failed = result.tests.filter((t) => !t.passed).length;
@@ -272,6 +304,12 @@ export default function ResponsePane({ tab }) {
 
   return (
     <div className="response">
+      {result.scriptErrors?.length > 0 && resTab !== 'tests' && (
+        <button className="script-error-banner" onClick={() => setTabUi(tab.id, { resTab: 'tests' })}>
+          <Icon name="alert" size={13} /> {result.scriptErrors.length === 1 ? 'A script failed' : `${result.scriptErrors.length} script errors`}: {typeof result.scriptErrors[0] === 'string' ? result.scriptErrors[0].split('\n')[0] : `${result.scriptErrors[0].name}: ${result.scriptErrors[0].message}`}
+          <span className="link-btn">Details</span>
+        </button>
+      )}
       <SubTabs
         value={resTab}
         onChange={(v) => setTabUi(tab.id, { resTab: v })}
@@ -460,7 +498,7 @@ export default function ResponsePane({ tab }) {
           ) : (
             <div className="hint center">No cookies received from the server</div>
           ))}
-        {resTab === 'tests' && <Tests tests={result.tests} scriptErrors={result.scriptErrors} />}
+        {resTab === 'tests' && <Tests tests={result.tests} scriptErrors={result.scriptErrors} tabId={tab.id} />}
         {resTab === 'timeline' && <Timeline result={result} />}
         {resTab === 'visualize' && result.visualizer && <iframe className="preview-frame visualizer" sandbox="allow-scripts" title="Visualizer" srcDoc={result.visualizer} />}
       </div>
@@ -491,12 +529,13 @@ function errorHelp(error, url) {
   if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') return { title: 'Request timed out', tips: ['The server did not respond in time. Increase the timeout in the request Settings or in Settings → General.'] };
   if (code === 'ECONNRESET' || code === 'EPIPE') return { title: 'Connection reset', tips: ['The server closed the connection. It may have crashed, rejected the request size, or expect HTTPS instead of HTTP (or the reverse).'] };
   if (code === 'ECANCELLED') return { title: 'Request cancelled', tips: [] };
+  if (code === 'PRE_REQUEST_SCRIPT_ERROR') return { title: 'Pre-request script error', tips: ['Fix the script and send again. Errors are also listed in the Console.'] };
   if (code === 'UNRESOLVED_VARIABLE') return { title: 'Unresolved variable', tips: ['Select an environment that defines it, or add it to the collection variables or globals.'] };
   if (CERT_CODES.test(code) || CERT_CODES.test(error.message)) return { title: 'SSL error', cert: true, tips: ['The server certificate could not be verified (self-signed, expired or issued for another host). Add the CA in Settings → Certificates, or turn off SSL verification for this request.'] };
   return { title: 'Could not send request', tips: ['Check the URL, host and port, and the proxy configuration in Settings.'] };
 }
 
-function SendError({ tab, error, url }) {
+function SendError({ tab, error, url, scriptErrors }) {
   const help = errorHelp(error, url || '');
   const s = useStore.getState();
   return (
@@ -513,6 +552,7 @@ function SendError({ tab, error, url }) {
             {t}
           </p>
         ))}
+        <ScriptErrors errors={scriptErrors} tabId={tab.id} compact />
         <div className="row gap center-row">
           {help.cert && tab.kind === 'request' && (
             <button

@@ -38,6 +38,8 @@ export const api = {
   cancel: (execId) => call('POST', `/api/cancel/${execId}`),
   runMonitor: (wid, id) => call('POST', `/api/ws/${wid}/monitors/${id}/run`),
   cookies: (wid) => call('GET', `/api/ws/${wid}/cookies`),
+  vault: () => call('GET', '/api/vault'),
+  putVault: (secrets) => call('PUT', '/api/vault', { secrets }),
   addCookie: (wid, c) => call('POST', `/api/ws/${wid}/cookies`, c),
   deleteCookies: (wid, q = {}) => call('DELETE', `/api/ws/${wid}/cookies?` + new URLSearchParams(q)),
   import: (wid, payload) => call('POST', `/api/ws/${wid}/import`, payload),
