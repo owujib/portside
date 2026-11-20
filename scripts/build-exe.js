@@ -1,4 +1,6 @@
-// Builds release/Dispatch.exe: a Node single executable with the server and UI embedded.
+// Builds a single-file Dispatch app for the OS it runs on: a Node single executable with the server and UI embedded.
+//   Windows -> release/Dispatch.exe   macOS -> release/Dispatch (ad-hoc signed)   Linux -> release/Dispatch
+// Each platform must be built on that platform (it embeds the Node binary that runs this script).
 //   node scripts/build-exe.js [--skip-ui] [--out release/Other.exe]
 // Steps: build UI -> bundle desktop/main.js (+server) with esbuild -> SEA blob with UI assets
 //        -> copy node.exe, set icon/version info -> inject blob -> mark as GUI app (no console window).
@@ -19,6 +21,14 @@ const exeName = process.platform === 'win32' ? 'Dispatch.exe' : 'Dispatch';
 const outArg = process.argv.indexOf('--out');
 const out = outArg > 0 ? path.resolve(root, process.argv[outArg + 1]) : path.join(outDir, exeName);
 const step = (m) => console.log(`\x1b[38;5;209m▸\x1b[0m ${m}`);
+
+const major = Number(process.versions.node.split('.')[0]);
+const minor = Number(process.versions.node.split('.')[1]);
+if (major < 22 || (major === 22 && minor < 13)) {
+  console.error(`Node ${process.versions.node} is too old: building Dispatch needs Node 22.13 or newer (built-in SQLite and single executables).`);
+  process.exit(1);
+}
+const isMac = process.platform === 'darwin';
 
 function sh(cmd, args) {
   const r = spawnSync(cmd, args, { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
@@ -104,11 +114,16 @@ if (process.platform === 'win32') {
     },
   });
 }
+if (isMac) sh('codesign', ['--remove-signature', out]);
 const { inject } = require('postject');
 await inject(out, 'NODE_SEA_BLOB', fs.readFileSync(path.join(work, 'sea-prep.blob')), {
   sentinelFuse: 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
   machoSegmentName: process.platform === 'darwin' ? 'NODE_SEA' : undefined,
 });
+
+// macOS refuses to run a modified binary until it is signed again; an ad-hoc signature is enough locally
+if (isMac) sh('codesign', ['--sign', '-', out]);
+if (process.platform !== 'win32') fs.chmodSync(out, 0o755);
 
 // 5. Windows: switch the PE subsystem from console (3) to GUI (2) so no terminal window appears
 if (process.platform === 'win32') {

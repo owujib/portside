@@ -1,10 +1,10 @@
 # Dispatch
 
-A self-hosted API client in the spirit of Postman. Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account. Data is stored as JSON files under `./data`.
+A self-hosted API client in the spirit of Postman. Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account. Data is stored in a local SQLite database under `./data`, with secrets encrypted.
 
 ## Quick start
 
-Needs [Node.js](https://nodejs.org) 20 or newer.
+Needs [Node.js](https://nodejs.org) 22.13 or newer.
 
 **Windows:** double-click `start.cmd`. **macOS/Linux:** run `./start.sh`. Or from any terminal:
 
@@ -28,20 +28,36 @@ Development (hot reload for UI and server):
 npm run dev        # UI on http://localhost:5173, API on :4000
 ```
 
-### Desktop app (Dispatch.exe)
+### Build your own desktop app (Windows, macOS, Linux)
 
-Build a single `Dispatch.exe` you can double-click, with no browser tab, terminal or install:
+Build a single file you can double-click, with no browser tab, terminal or install. Build it on the computer that will run it: each OS gets its own binary.
+
+1. Install Node.js **22.13 or newer** from [nodejs.org](https://nodejs.org) or a version manager (nvm, fnm, Volta). On Linux, avoid distro Node packages: they are often too old or built without single-executable support.
+2. Get the source (clone or unzip this folder), then in it run:
 
 ```bash
-npm run build:exe      # -> release/Dispatch.exe
+npm install
+npm run build:exe
 ```
 
-- Opens in its own window (Microsoft Edge "app mode", built into Windows 10/11; Chrome or Brave also work). Closing the window quits Dispatch.
-- The server and UI are inside the exe, which picks a free local port each time, so it never clashes with other apps. Launching it again opens another window on the running instance.
-- Data: `%APPDATA%Dispatchdata`. **Portable mode:** create a folder named `Dispatch Data` next to the exe and everything is stored there instead (handy on a USB stick).
-- Logs: `%LOCALAPPDATA%Dispatchlogsdispatch.log`.
-- The exe is about 90 MB because it carries its own Node.js runtime, so it needs nothing else installed.
-- It is not code-signed, so Windows SmartScreen may say "Windows protected your PC" the first time: click **More info → Run anyway**.
+| OS | Output | Run it |
+| --- | --- | --- |
+| Windows | `release\Dispatch.exe` | Double-click. SmartScreen may say "Windows protected your PC" the first time: **More info → Run anyway** |
+| macOS | `release/Dispatch` (ad-hoc signed during the build) | Double-click, or `./release/Dispatch`. Because you built it yourself, Gatekeeper does not block it |
+| Linux | `release/Dispatch` | `./release/Dispatch`, or make a desktop launcher that runs it |
+
+How it behaves:
+
+- Opens in its own window using a Chromium-based browser in "app mode": Edge (built into Windows), Chrome, Chromium, Brave or Vivaldi. Set `DISPATCH_BROWSER` to a browser binary to pick one. With none installed it opens your default browser instead. Closing the window quits Dispatch.
+- The server and UI are inside the binary, which picks a free local port each time, so it never clashes with other apps. Launching it again opens another window on the running instance.
+- About 90 MB, because it carries its own Node.js runtime; nothing else is needed to run it.
+- **Portable mode:** create a folder named `Dispatch Data` next to the binary and everything is stored there instead (handy on a USB stick).
+
+| | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| Data | `%APPDATA%\Dispatch\data` | `~/Library/Application Support/Dispatch/data` | `~/.local/share/Dispatch/data` |
+| Logs | `%LOCALAPPDATA%\Dispatch\logs\dispatch.log` | `~/Library/Caches/Dispatch/logs/dispatch.log` | `~/.cache/Dispatch/logs/dispatch.log` |
+| Secret key protection | Windows account (DPAPI) | key file readable only by you | key file readable only by you |
 
 Environment variables:
 

@@ -56,7 +56,7 @@
     "zustand": "^5.1.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "license": "UNLICENSED",
   "author": "Dispatch"

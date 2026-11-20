@@ -10,8 +10,10 @@ import crypto from 'node:crypto';
 const VERSION = process.env.DISPATCH_VERSION_INFO || '0.0.0';
 const isWin = process.platform === 'win32';
 const exeDir = path.dirname(process.execPath);
-const local = process.env.LOCALAPPDATA || path.join(os.homedir(), '.local', 'share');
-const roaming = process.env.APPDATA || path.join(os.homedir(), '.config');
+const isMac = process.platform === 'darwin';
+// app files (logs, UI cache, window profile) and user data, in each OS's usual place
+const local = process.env.LOCALAPPDATA || (isMac ? path.join(os.homedir(), 'Library', 'Caches') : process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'));
+const roaming = process.env.APPDATA || (isMac ? path.join(os.homedir(), 'Library', 'Application Support') : process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
 const appHome = path.join(local, 'Dispatch');
 fs.mkdirSync(path.join(appHome, 'logs'), { recursive: true });
 
@@ -34,6 +36,11 @@ function fatal(message) {
   if (isWin) {
     const ps = `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show(${JSON.stringify(message + `\n\nLog: ${logFile}`)}, 'Dispatch', 'OK', 'Error') | Out-Null`;
     spawnSync('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], { stdio: 'ignore', windowsHide: true });
+  } else if (isMac) {
+    spawnSync('osascript', ['-e', `display alert "Dispatch" message ${JSON.stringify(message + `\n\nLog: ${logFile}`)} as critical`], { stdio: 'ignore' });
+  } else {
+    // zenity is on most GNOME/KDE desktops; if missing, the message is still in the log (and stderr)
+    spawnSync('zenity', ['--error', '--title=Dispatch', `--text=${message}\n\nLog: ${logFile}`], { stdio: 'ignore' });
   }
   process.exit(1);
 }
@@ -74,13 +81,18 @@ function uiDir() {
 // ---------- app window ----------
 function findBrowser() {
   const pf = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean);
+  if (process.env.DISPATCH_BROWSER) return process.env.DISPATCH_BROWSER; // any Chromium-based browser
+  const mac = (app, bin) => [`/Applications/${app}.app/Contents/MacOS/${bin}`, path.join(os.homedir(), 'Applications', `${app}.app`, 'Contents', 'MacOS', bin)];
+  const linux = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'microsoft-edge-stable', 'brave-browser', 'brave', 'vivaldi'].flatMap((b) => ['/usr/bin/' + b, '/usr/local/bin/' + b, '/snap/bin/' + b]);
   const candidates = isWin
     ? [
         ...pf.map((p) => path.join(p, 'Microsoft', 'Edge', 'Application', 'msedge.exe')),
         ...pf.map((p) => path.join(p, 'Google', 'Chrome', 'Application', 'chrome.exe')),
         ...pf.map((p) => path.join(p, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')),
       ]
-    : ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/microsoft-edge'];
+    : isMac
+      ? [...mac('Google Chrome', 'Google Chrome'), ...mac('Microsoft Edge', 'Microsoft Edge'), ...mac('Brave Browser', 'Brave Browser'), ...mac('Chromium', 'Chromium'), ...mac('Vivaldi', 'Vivaldi')]
+      : linux;
   return candidates.find((c) => fs.existsSync(c)) || null;
 }
 
@@ -88,7 +100,11 @@ function openWindow(url) {
   const browser = findBrowser();
   if (!browser) {
     // fallback: default browser; Dispatch keeps running until logoff
-    spawn(isWin ? 'cmd' : 'xdg-open', isWin ? ['/c', 'start', '', url] : [url], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
+    const [cmd, args] = isWin ? ['cmd', ['/c', 'start', '', url]] : isMac ? ['open', [url]] : ['xdg-open', [url]];
+    console.log(`No Chromium-based browser found; open ${url} in any browser (or set DISPATCH_BROWSER to a Chrome/Edge/Brave binary).`);
+    spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true })
+      .on('error', () => {}) // no opener installed: the URL above is in the log
+      .unref();
     return null;
   }
   const profile = path.join(appHome, 'window-profile');
@@ -171,21 +187,32 @@ async function main() {
 
 // When the app window is owned by an earlier browser process, poll for it to go away.
 function watchProfile(quit) {
-  const lock = path.join(appHome, 'window-profile', 'lockfile');
-  const timer = setInterval(() => {
-    let inUse = false;
+  const profile = path.join(appHome, 'window-profile');
+  const inUse = () => {
+    if (!isWin) {
+      try {
+        fs.lstatSync(path.join(profile, 'SingletonLock')); // symlink removed when the browser exits
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    const lock = path.join(profile, 'lockfile');
     try {
       const fd = fs.openSync(lock, 'r+'); // Chromium holds this file open while the profile is in use
       fs.closeSync(fd);
       try {
         fs.rmSync(lock);
+        return false;
       } catch {
-        inUse = true;
+        return true;
       }
     } catch (e) {
-      inUse = e.code === 'EBUSY' || e.code === 'EPERM';
+      return e.code === 'EBUSY' || e.code === 'EPERM';
     }
-    if (!inUse) {
+  };
+  const timer = setInterval(() => {
+    if (!inUse()) {
       clearInterval(timer);
       quit();
     }

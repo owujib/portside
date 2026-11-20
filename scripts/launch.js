@@ -14,9 +14,9 @@ const url = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST === '127.0.0.1' ? 
 const npm = 'npm'; // run through the shell on Windows (npm is a .cmd there)
 const log = (m) => console.log(`\x1b[38;5;209m▸\x1b[0m ${m}`);
 
-const [major] = process.versions.node.split('.').map(Number);
-if (major < 20) {
-  console.error(`Dispatch needs Node.js 20 or newer (you have ${process.versions.node}). Get it from https://nodejs.org`);
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 13)) {
+  console.error(`Dispatch needs Node.js 22.13 or newer (you have ${process.versions.node}). Get it from https://nodejs.org`);
   process.exit(1);
 }
 
