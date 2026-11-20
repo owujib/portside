@@ -8,7 +8,8 @@ import { sendHttp } from './http-engine.js';
 import { applyAuth, parseDigestChallenge, digestAuthorization, fetchOAuth2Token } from './auth.js';
 import { runScript } from './script-runner.js';
 
-export const USER_AGENT = 'Dispatch/0.1 (self-hosted API client)';
+import { USER_AGENT } from '../shared/model.js';
+export { USER_AGENT };
 
 const RAW_CT = { json: 'application/json', xml: 'application/xml', html: 'text/html', javascript: 'application/javascript', text: 'text/plain' };
 const hasHeader = (h, name) => h.some(([k]) => k.toLowerCase() === name.toLowerCase());
@@ -44,7 +45,13 @@ export function engineOptions(store, reqSettings = {}, signal) {
     proxy: g.proxy,
     tls: tlsFor(store),
     maxSize: g.maxResponseSize || 50,
-    stripAuthOnRedirect: !!reqSettings.stripAuthOnRedirect,
+    // Postman default: the Authorization header is not carried to another host on redirect
+    followAuthHeader: !!reqSettings.followAuthHeader,
+    followOriginalMethod: !!reqSettings.followOriginalMethod,
+    removeRefererOnRedirect: !!reqSettings.removeRefererOnRedirect,
+    encodeUrl: reqSettings.encodeUrl !== false,
+    disabledTlsProtocols: reqSettings.disabledTlsProtocols || [],
+    ciphers: reqSettings.ciphers || '',
     signal,
   };
 }
@@ -242,7 +249,9 @@ export async function executeRequest(opts) {
 
     // ---- body
     const built = buildBody(store, work.body, resolve, log);
-    if (built.contentType && built.body && !hasHeader(headers, 'content-type')) headers.push(['Content-Type', built.contentType]);
+    const off = new Set((item.disabledAutoHeaders || []).map((x) => x.toLowerCase()));
+    const auto = (name) => !off.has(name) && !hasHeader(headers, name);
+    if (built.contentType && built.body && auto('content-type')) headers.push(['Content-Type', built.contentType]);
     if (work.body?.mode === 'formdata' && built.contentType) {
       // multipart boundary must match the body we built
       const i = headers.findIndex(([k]) => k.toLowerCase() === 'content-type');
@@ -251,10 +260,10 @@ export async function executeRequest(opts) {
 
     // ---- automatic headers
     const g = store.settings;
-    if (g.autoUserAgent !== false && !hasHeader(headers, 'user-agent')) headers.push(['User-Agent', USER_AGENT]);
-    if (!hasHeader(headers, 'accept')) headers.push(['Accept', '*/*']);
-    if (g.sendNoCacheHeader !== false && !hasHeader(headers, 'cache-control')) headers.push(['Cache-Control', 'no-cache']);
-    if (!hasHeader(headers, 'accept-encoding')) headers.push(['Accept-Encoding', 'gzip, deflate, br']);
+    if (g.autoUserAgent !== false && auto('user-agent')) headers.push(['User-Agent', USER_AGENT]);
+    if (auto('accept')) headers.push(['Accept', '*/*']);
+    if (g.sendNoCacheHeader !== false && auto('cache-control')) headers.push(['Cache-Control', 'no-cache']);
+    if (auto('accept-encoding')) headers.push(['Accept-Encoding', 'gzip, deflate, br']);
 
     // ---- auth
     const { auth: rawAuth } = resolveAuth([...chain, work]);

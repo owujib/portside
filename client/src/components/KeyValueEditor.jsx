@@ -12,7 +12,7 @@ import { useStore } from '../store.js';
  * rows: [{id,key,value,enabled,description, type?, fileId?, fileName?}]
  * options: fixedKeys (path vars), files (form-data), secrets (environments), noDescription
  */
-export default function KeyValueEditor({ rows = [], onChange, fixedKeys = false, files = false, secrets = false, noDescription = false, keyPlaceholder = 'Key', valuePlaceholder = 'Value', title }) {
+export default function KeyValueEditor({ rows = [], onChange, fixedKeys = false, files = false, secrets = false, noDescription = false, keyPlaceholder = 'Key', valuePlaceholder = 'Value', title, titleExtra = null, prefixRows = [] }) {
   const [bulk, setBulk] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [reveal, setReveal] = useState({});
@@ -107,7 +107,12 @@ export default function KeyValueEditor({ rows = [], onChange, fixedKeys = false,
   const ghost = fixedKeys ? null : { id: ghostId, ghost: true, key: '', value: '', enabled: true, description: '' };
   return (
     <div className="kv">
-      {title && <div className="kv-title">{title}</div>}
+      {(title || titleExtra) && (
+        <div className="kv-title-row">
+          {title && <div className="kv-title">{title}</div>}
+          {titleExtra}
+        </div>
+      )}
       <table className="kv-table">
         <thead>
           <tr>
@@ -128,6 +133,18 @@ export default function KeyValueEditor({ rows = [], onChange, fixedKeys = false,
           </tr>
         </thead>
         <tbody>
+          {prefixRows.map((p) => (
+            <tr key={'auto-' + p.key} className={`kv-auto ${p.checked ? '' : 'disabled'}`}>
+              <td className="kv-check">
+                <input type="checkbox" checked={p.checked} disabled={p.locked} onChange={(e) => p.onToggle?.(e.target.checked)} aria-label={`Send ${p.key}`} title={p.locked ? 'Required; cannot be turned off' : undefined} />
+              </td>
+              <td className="kv-fixed mono">{p.key}</td>
+              {secrets && <td />}
+              <td className="kv-fixed mono dim">{p.value}</td>
+              {!noDescription && <td className="kv-fixed dim">{p.description}</td>}
+              <td className="kv-actions">{p.locked && <Icon name="lock" size={12} />}</td>
+            </tr>
+          ))}
           {[...rows, ...(ghost ? [ghost] : [])].map((r) => {
             const isGhost = !!r.ghost;
             const set = (patch) => (isGhost ? addFromGhost(patch) : update(r.id, patch));

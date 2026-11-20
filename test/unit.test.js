@@ -213,3 +213,18 @@ test('jsonPath: keys, wildcards, recursive descent, slices, filters', async () =
   assert.deepEqual(jsonPath(d, "$.store['bike'].p"), [19]);
   assert.throws(() => jsonPath(d, '$.store.book[0'));
 });
+
+test('validateRequest: URL, unresolved variables, header names and JSON body', async () => {
+  const { validateRequest } = await import('../shared/validate.js');
+  const defined = (n) => n === 'baseUrl';
+  const msgs = (r) => validateRequest(r, defined).map((x) => `${x.level}:${x.field}`);
+  assert.deepEqual(msgs({ url: '' }), ['error:url']);
+  assert.deepEqual(msgs({ url: '{{baseUrl}}/users' }), []);
+  assert.deepEqual(msgs({ url: '{{nope}}/users' }), ['warning:url']);
+  assert.deepEqual(msgs({ url: 'ftp://x.com' }), ['error:url']);
+  assert.deepEqual(msgs({ url: 'http://' }), ['error:url']);
+  assert.deepEqual(msgs({ url: 'example.com/a', headers: [{ key: 'Bad Header', value: 'x' }, { key: 'X-{{baseUrl}}', value: '1' }, { key: 'Off Key', value: '', enabled: false }] }), ['error:headers']);
+  assert.deepEqual(msgs({ url: 'example.com', body: { mode: 'raw', rawLang: 'json', raw: '{"a": {{id}} }' } }), ['warning:url']);
+  assert.deepEqual(msgs({ url: 'example.com', body: { mode: 'raw', rawLang: 'json', raw: '{"a": 1, // note\n "b": "x" }' } }), []);
+  assert.deepEqual(msgs({ url: 'example.com', body: { mode: 'raw', rawLang: 'json', raw: '{"a": 1,, }' } }), ['warning:body']);
+});

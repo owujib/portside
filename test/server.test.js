@@ -230,3 +230,16 @@ test('local API refuses requests without the session token, other origins and fo
     })
   );
 });
+
+test('auto-generated headers can be turned off per request; locked ones cannot', async () => {
+  const wid = (await json('GET', '/api/workspaces'))[0].id;
+  const send = async (disabledAutoHeaders) => {
+    const r = await json('POST', `/api/ws/${wid}/send`, { request: req({ method: 'POST', url: `${BASE}/echo`, body: { mode: 'raw', rawLang: 'json', raw: '{"a":1}' }, disabledAutoHeaders }) });
+    return Object.keys(JSON.parse(Buffer.from(r.result.response.bodyBase64, 'base64')).headers);
+  };
+  const all = await send([]);
+  for (const h of ['user-agent', 'accept', 'accept-encoding', 'cache-control', 'content-type', 'content-length', 'host']) assert.ok(all.includes(h), h);
+  const some = await send(['user-agent', 'cache-control', 'content-type', 'content-length', 'host']);
+  assert.ok(!some.includes('user-agent') && !some.includes('cache-control') && !some.includes('content-type'));
+  assert.ok(some.includes('content-length') && some.includes('host'), 'locked headers are always sent');
+});

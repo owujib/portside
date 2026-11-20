@@ -3,6 +3,19 @@
 export const uid = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 
+export const USER_AGENT = 'Dispatch/2 (self-hosted API client)';
+
+/** Headers Dispatch adds automatically (Postman's "hidden" headers). locked = cannot be turned off. */
+export const AUTO_HEADERS = [
+  { key: 'Content-Type', locked: false },
+  { key: 'Content-Length', locked: true },
+  { key: 'Host', locked: true },
+  { key: 'User-Agent', locked: false },
+  { key: 'Accept', locked: false },
+  { key: 'Accept-Encoding', locked: false },
+  { key: 'Cache-Control', locked: false },
+];
+
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'TRACE', 'CONNECT'];
 
 export const kv = (key = '', value = '', extra = {}) => ({ id: uid(), key, value, enabled: true, description: '', ...extra });
@@ -23,7 +36,12 @@ export const defaultSettings = () => ({
   verifySSL: true,
   timeout: 0, // ms, 0 = global default
   disableCookies: false,
-  stripAuthOnRedirect: false,
+  followOriginalMethod: false,
+  followAuthHeader: false,
+  removeRefererOnRedirect: false,
+  encodeUrl: true,
+  disabledTlsProtocols: [],
+  ciphers: '',
 });
 
 export function newRequest(partial = {}) {
@@ -45,6 +63,7 @@ export function normalizeRequest(r) {
     auth: r.auth ?? { type: 'inherit' },
     scripts: { pre: '', test: '', ...(r.scripts || {}) },
     settings: { ...defaultSettings(), ...(r.settings || {}) },
+    disabledAutoHeaders: r.disabledAutoHeaders ?? [], // lower-case names of auto headers turned off
     examples: r.examples ?? [],
   };
 }
