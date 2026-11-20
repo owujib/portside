@@ -595,8 +595,11 @@ input.plain:focus { background: var(--bg-input); box-shadow: inset 0 0 0 1px var
 .preview-frame { flex: 1; width: 100%; border: 1px solid var(--border-soft); border-radius: 4px; background: #fff; min-height: 200px; }
 .media-preview { flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; background: repeating-conic-gradient(var(--bg-3) 0% 25%, var(--bg) 0% 50%) 50% / 20px 20px; }
 .media-preview img, .media-preview video { max-width: 100%; max-height: 100%; }
-.response-error { margin: 16px; padding: 16px; border-radius: 6px; background: var(--bad-bg); }
-.err-title { font-weight: 600; color: var(--bad); margin-bottom: 6px; font-size: 13px; }
+.response-error { margin: 24px auto; max-width: 560px; padding: 20px 24px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; color: var(--content-color-error); }
+.err-title { font-weight: 600; color: var(--content-color-primary); font-size: var(--text-size-l); }
+.err-detail { display: flex; flex-direction: column; gap: 2px; color: var(--content-color-secondary); }
+.err-detail b { color: var(--content-color-error); font-weight: 600; }
+.response-error .hint { margin: 0; }
 .response-error ul { margin: 10px 0 0; padding-left: 18px; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .data-table th { text-align: left; font-weight: 500; color: var(--text-dim); padding: 0 10px; height: 30px; border: 1px solid var(--border); }
@@ -953,3 +956,4 @@ input.plain:focus { background: var(--bg-input); box-shadow: inset 0 0 0 1px var
 .req-issues li.warning svg { color: var(--content-color-warning); }
 .req-issues li.more { padding-left: 18px; color: var(--content-color-tertiary); }
 .kv-table tr.kv-auto td.kv-fixed { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.large-body { margin: 32px auto; max-width: 520px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; color: var(--content-color-secondary); }

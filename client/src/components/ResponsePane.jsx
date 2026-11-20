@@ -3,9 +3,11 @@ import { openSearchPanel } from '@codemirror/search';
 import { jsonPath } from '@shared/jsonpath.js';
 import CodeEditor from './CodeEditor.jsx';
 import { ResponseHistoryButton } from './ResponseHistory.jsx';
-import { SubTabs, Select, IconButton, Empty, HoverCard, fmtBytes, fmtMs, statusClass } from './ui.jsx';
+import { SubTabs, Select, IconButton, Empty, HoverCard, Icon, fmtBytes, fmtMs, statusClass } from './ui.jsx';
 import { downloadBlob } from '../api.js';
 import { useStore } from '../store.js';
+
+const LARGE_BODY = 10 * 1024 * 1024;
 
 export function decodeBody(b64) {
   if (!b64) return { bytes: new Uint8Array(), text: '' };
@@ -197,9 +199,13 @@ export default function ResponsePane({ tab }) {
   const [jp, setJp] = useState('');
 
   const decoded = useMemo(() => decodeBody(result?.response?.bodyBase64), [result?.response?.bodyBase64]);
+  // Like Postman, very large bodies are not rendered until asked for (rendering can freeze the window)
+  const [forceShow, setForceShow] = useState(null); // response id the user chose to render anyway
+  const tooLarge = decoded.bytes.length > LARGE_BODY && forceShow !== (result?.id || result?.savedId);
   const detected = kindOf(result?.response?.contentType, decoded.text);
   const kind = ['image', 'pdf', 'media'].includes(detected) || !ui.resLang || ui.resLang === 'auto' ? detected : ui.resLang;
   const pretty = useMemo(() => {
+    if (tooLarge) return '';
     if (kind === 'json') {
       try {
         return JSON.stringify(JSON.parse(decoded.text), null, 2);
@@ -208,7 +214,7 @@ export default function ResponsePane({ tab }) {
       }
     }
     return decoded.text;
-  }, [decoded.text, kind]);
+  }, [decoded.text, kind, tooLarge]);
   const filtered = useMemo(() => {
     if (!filterOpen || !jp.trim() || kind !== 'json') return null;
     try {
@@ -258,21 +264,7 @@ export default function ResponsePane({ tab }) {
         </Empty>
       </div>
     );
-  if (result.error && !result.response)
-    return (
-      <div className="response">
-        <div className="response-error">
-          <div className="err-title">Could not send request</div>
-          <div className="mono">{result.error.message}</div>
-          {result.error.code && <div className="hint">Code: {result.error.code}</div>}
-          <ul className="hint">
-            <li>Check the URL, host and port; a variable may be unresolved.</li>
-            <li>For self-signed certificates turn off SSL verification in Settings.</li>
-            <li>Check the proxy configuration in Settings.</li>
-          </ul>
-        </div>
-      </div>
-    );
+  if (result.error && !result.response) return <SendError tab={tab} error={result.error} url={result.request?.url || tab.draft?.url} />;
 
   const r = result.response;
   const failed = result.tests.filter((t) => !t.passed).length;
@@ -397,9 +389,24 @@ export default function ResponsePane({ tab }) {
               </div>
             )}
             <div className="resp-content">
-              {view === 'pretty' && (blobUrl ? <MediaPreview kind={kind} url={blobUrl} /> : <CodeEditor value={filtered && !filtered.error ? filtered.text : pretty} readOnly lang={['json', 'html', 'xml', 'javascript'].includes(kind) ? kind : 'text'} wrap={wrap} onCreateEditor={(v) => (viewRef.current = v)} />)}
-              {view === 'raw' && <textarea className="raw-text" readOnly value={decoded.text} wrap={wrap ? 'soft' : 'off'} />}
-              {view === 'preview' &&
+              {tooLarge && !['image', 'pdf', 'media'].includes(kind) ? (
+                <div className="large-body">
+                  <Icon name="file" size={22} />
+                  <div className="err-title">Response is {fmtBytes(decoded.bytes.length)}</div>
+                  <p className="hint">Bodies larger than {fmtBytes(LARGE_BODY)} are not displayed automatically because rendering them can make Dispatch unresponsive. Tests, JSONPath and scripts still see the full body.</p>
+                  <div className="row gap center-row">
+                    <button className="btn btn-sm" onClick={() => downloadBlob(`response.${ext}`, new Blob([decoded.bytes], { type: r.contentType }))}>
+                      Save response to file
+                    </button>
+                    <button className="btn btn-sm btn-secondary" onClick={() => setForceShow(result?.id || result?.savedId)}>
+                      Show anyway
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              {!tooLarge && view === 'pretty' && (blobUrl ? <MediaPreview kind={kind} url={blobUrl} /> : <CodeEditor value={filtered && !filtered.error ? filtered.text : pretty} readOnly lang={['json', 'html', 'xml', 'javascript'].includes(kind) ? kind : 'text'} wrap={wrap} onCreateEditor={(v) => (viewRef.current = v)} />)}
+              {!tooLarge && view === 'raw' && <textarea className="raw-text" readOnly value={decoded.text} wrap={wrap ? 'soft' : 'off'} />}
+              {!tooLarge && view === 'preview' &&
                 (blobUrl ? <MediaPreview kind={kind} url={blobUrl} /> : <iframe className="preview-frame" sandbox="" title="Response preview" srcDoc={kind === 'html' ? decoded.text : `<pre style="white-space:pre-wrap;font:12px monospace">${decoded.text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`} />)}
             </div>
           </div>
@@ -467,6 +474,67 @@ function MediaPreview({ kind, url }) {
   return (
     <div className="media-preview">
       <video src={url} controls />
+    </div>
+  );
+}
+
+// ---------------- "Could not send request" (Postman-style, with cause-specific help) ----------------
+const CERT_CODES = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ALTNAME|ERR_TLS/i;
+function errorHelp(error, url) {
+  const code = error.code || '';
+  let host = '';
+  try {
+    host = new URL(/^\w+:\/\//.test(url) ? url : 'http://' + url).host;
+  } catch {}
+  if (code === 'ECONNREFUSED') return { title: 'Connection refused', tips: [`Nothing is accepting connections at ${host || 'the target'}. Check that the server is running and the port is right.`] };
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return { title: 'Host not found', tips: [`The host name ${host ? '"' + host.split(':')[0] + '" ' : ''}could not be resolved. Check for typos, your network, or a variable that resolves to the wrong value.`] };
+  if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') return { title: 'Request timed out', tips: ['The server did not respond in time. Increase the timeout in the request Settings or in Settings → General.'] };
+  if (code === 'ECONNRESET' || code === 'EPIPE') return { title: 'Connection reset', tips: ['The server closed the connection. It may have crashed, rejected the request size, or expect HTTPS instead of HTTP (or the reverse).'] };
+  if (code === 'ECANCELLED') return { title: 'Request cancelled', tips: [] };
+  if (code === 'UNRESOLVED_VARIABLE') return { title: 'Unresolved variable', tips: ['Select an environment that defines it, or add it to the collection variables or globals.'] };
+  if (CERT_CODES.test(code) || CERT_CODES.test(error.message)) return { title: 'SSL error', cert: true, tips: ['The server certificate could not be verified (self-signed, expired or issued for another host). Add the CA in Settings → Certificates, or turn off SSL verification for this request.'] };
+  return { title: 'Could not send request', tips: ['Check the URL, host and port, and the proxy configuration in Settings.'] };
+}
+
+function SendError({ tab, error, url }) {
+  const help = errorHelp(error, url || '');
+  const s = useStore.getState();
+  return (
+    <div className="response">
+      <div className="response-error" role="alert">
+        <Icon name="alert" size={22} />
+        <div className="err-title">Could not send request</div>
+        <div className="err-detail">
+          <b>{help.title}</b>
+          <span className="mono">{error.message}</span>
+        </div>
+        {help.tips.map((t, i) => (
+          <p key={i} className="hint">
+            {t}
+          </p>
+        ))}
+        <div className="row gap center-row">
+          {help.cert && tab.kind === 'request' && (
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                s.updateDraft(tab.id, (d) => void (d.settings = { ...d.settings, verifySSL: false }));
+                s.send(tab.id);
+              }}
+            >
+              Disable SSL verification and resend
+            </button>
+          )}
+          {error.code !== 'ECANCELLED' && (
+            <button className="btn btn-sm btn-secondary" onClick={() => s.send(tab.id)}>
+              Retry
+            </button>
+          )}
+          <button className="btn btn-sm btn-ghost" onClick={() => s.toggleConsole(true)}>
+            View in Console
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
