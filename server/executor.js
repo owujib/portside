@@ -1,11 +1,14 @@
 // Full request pipeline: pre-request scripts -> resolve vars -> body -> auth -> send -> test scripts.
 import crypto from 'node:crypto';
 import Handlebars from 'handlebars';
-import { uid, resolveAuth } from '../shared/model.js';
+import { uid, resolveAuth, findItem } from '../shared/model.js';
 import { interpolateDeep } from '../shared/variables.js';
 import { applyPathVars } from '../shared/url.js';
 import { sendHttp } from './http-engine.js';
 import { applyAuth, parseDigestChallenge, digestAuthorization, fetchOAuth2Token } from './auth.js';
+import { negotiateMessage, parseChallenge as parseNtlmChallenge, authenticateMessage } from './ntlm.js';
+import http from 'node:http';
+import https from 'node:https';
 import { runScript } from './script-runner.js';
 
 import { USER_AGENT } from '../shared/model.js';
@@ -179,6 +182,59 @@ export function serializeResponse(res) {
  * Execute one HTTP request item.
  * opts: { store, wid, item, chain: [collection, ...folders], scopes, environmentName, info, log, signal }
  */
+/**
+ * NTLM: negotiate -> challenge -> authenticate on ONE connection (keep-alive agent, one socket).
+ * Redirects are not followed during the handshake; the final leg follows them as usual.
+ */
+async function sendNtlm(auth, req, eopts, jar, log) {
+  const isHttps = req.url.trim().toLowerCase().startsWith('https:');
+  if (eopts.proxy?.enabled && eopts.proxy.url) log({ level: 'warn', message: 'NTLM through a proxy may fail: the proxy can split the handshake across connections.', ts: Date.now() });
+  const agent = new (isHttps ? https.Agent : http.Agent)({ keepAlive: true, maxSockets: 1 });
+  const base = req.headers.filter(([k]) => k.toLowerCase() !== 'authorization');
+  try {
+    const first = await sendHttp({ ...eopts, agent, followRedirects: false, method: req.method, url: req.url, headers: [...base, ['Authorization', 'NTLM ' + negotiateMessage()]], body: req.body, jar });
+    const offered = first.headers.filter(([k]) => k.toLowerCase() === 'www-authenticate').map(([, v]) => v);
+    const challenge = offered.map(parseNtlmChallenge).find(Boolean);
+    if (first.status !== 401 || !challenge) {
+      if (first.status === 401) log({ level: 'warn', message: `NTLM: the server did not send an NTLM challenge (offered: ${offered.join(' | ') || 'nothing'})`, ts: Date.now() });
+      return first;
+    }
+    const type3 = authenticateMessage(challenge, { username: auth.username, password: auth.password, domain: auth.domain, workstation: auth.workstation });
+    const res = await sendHttp({ ...eopts, agent, method: req.method, url: req.url, headers: [...base, ['Authorization', 'NTLM ' + type3]], body: req.body, jar });
+    log({ level: 'info', message: `NTLM: handshake completed${challenge.targetName ? ' with ' + challenge.targetName : ''} → ${res.status}`, ts: Date.now() });
+    return res;
+  } finally {
+    agent.destroy();
+  }
+}
+
+/**
+ * OAuth 2.0: when the token has expired and a refresh token is available, refresh it before sending
+ * ("Auto-refresh token", on by default). Returns the token fields to store on the request/folder/collection
+ * that owns the auth. Fails open: on error the old token is sent and the error is logged.
+ */
+async function refreshOAuth2IfExpired(auth, opts, log, signal) {
+  if (auth.autoRefresh === false || !auth.refreshToken || !auth.expiresAt || auth.expiresAt > Date.now() + 5000 || !auth.accessTokenUrl) return;
+  try {
+    const tok = await fetchOAuth2Token({ ...auth, grant_type: 'refresh_token' }, (m, u, h, b) => sendSimple(opts.store, null, { method: m, url: u, headers: h, body: b }, signal));
+    const patch = { accessToken: tok.access_token, refreshToken: tok.refresh_token || auth.refreshToken, expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : null, tokenType: tok.token_type || auth.tokenType || '' };
+    Object.assign(auth, patch);
+    log({ level: 'info', message: 'OAuth 2.0: access token had expired and was refreshed', ts: Date.now() });
+    return patch;
+  } catch (e) {
+    log({ level: 'error', message: 'OAuth 2.0 token refresh failed: ' + e.message, ts: Date.now() });
+  }
+}
+
+/** Stores a fetched/refreshed OAuth 2.0 token on the collection node that owns the auth. */
+export function applyAuthUpdate(col, update) {
+  if (!col || !update) return false;
+  const node = col.id === update.nodeId ? col : findItem(col, update.nodeId);
+  if (!node?.auth || node.auth.type !== 'oauth2') return false;
+  Object.assign(node.auth, update.patch);
+  return true;
+}
+
 export async function executeRequest(opts) {
   const { store, wid, item, chain = [], scopes, environmentName, info = {}, signal } = opts;
   const result = {
@@ -266,24 +322,32 @@ export async function executeRequest(opts) {
     if (auto('accept-encoding')) headers.push(['Accept-Encoding', 'gzip, deflate, br']);
 
     // ---- auth
-    const { auth: rawAuth } = resolveAuth([...chain, work]);
+    const { auth: rawAuth, source: authSource } = resolveAuth([...chain, work]);
     const auth = interpolateDeep(rawAuth, scopes.lookup);
     const req = { method: work.method, url, headers, body: built.body, formParams: built.formParams || null };
-    if (auth.type === 'oauth2' && !auth.accessToken && auth.autoFetch && auth.accessTokenUrl && ['client_credentials', 'password'].includes(auth.grant_type)) {
+    let tokenPatch = null;
+    const expired = auth.expiresAt && auth.expiresAt < Date.now() + 5000;
+    if (auth.type === 'oauth2' && (!auth.accessToken || (expired && !auth.refreshToken)) && auth.autoFetch && auth.accessTokenUrl && ['client_credentials', 'password'].includes(auth.grant_type)) {
       try {
         const tok = await fetchOAuth2Token(auth, (m, u, h, b) => sendSimple(store, null, { method: m, url: u, headers: h, body: b }, signal));
-        auth.accessToken = tok.access_token;
+        tokenPatch = { accessToken: tok.access_token, refreshToken: tok.refresh_token || '', expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : null, tokenType: tok.token_type || '' };
+        Object.assign(auth, tokenPatch);
         log({ level: 'info', message: 'OAuth 2.0: fetched new access token automatically', ts: Date.now() });
       } catch (e) {
         log({ level: 'error', message: 'OAuth 2.0 auto token fetch failed: ' + e.message, ts: Date.now() });
       }
-    }
-    if (auth.type !== 'digest') applyAuth(auth, req);
-    else if (auth.realm && auth.nonce) req.headers.push(['Authorization', digestAuthorization(auth, req.method, req.url, {})]);
+    } else if (auth.type === 'oauth2') tokenPatch = await refreshOAuth2IfExpired(auth, opts, log, signal);
+    // the new token is stored where the auth is defined (request, folder or collection) so it is reused
+    if (tokenPatch && authSource) result.authUpdate = { nodeId: authSource.id, patch: tokenPatch };
+    if (auth.type === 'digest') {
+      if (auth.realm && auth.nonce) req.headers.push(['Authorization', digestAuthorization(auth, req.method, req.url, {})]);
+    } else if (auth.type !== 'ntlm') applyAuth(auth, req);
 
     const eopts = engineOptions(store, item.settings, signal);
     const useJar = item.settings?.disableCookies ? null : jar;
-    let res = await sendHttp({ ...eopts, method: req.method, url: req.url, headers: req.headers, body: req.body, jar: useJar });
+    let res;
+    if (auth.type === 'ntlm') res = await sendNtlm(auth, req, eopts, useJar, log);
+    else res = await sendHttp({ ...eopts, method: req.method, url: req.url, headers: req.headers, body: req.body, jar: useJar });
 
     if (auth.type === 'digest' && res.status === 401 && !(auth.realm && auth.nonce)) {
       const challenge = parseDigestChallenge(res.headers.find(([k]) => k.toLowerCase() === 'www-authenticate')?.[1]);

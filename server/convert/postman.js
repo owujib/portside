@@ -28,7 +28,7 @@ function authIn(a) {
 function authOut(a) {
   if (!a || a.type === 'inherit') return undefined;
   if (a.type === 'noauth') return { type: 'noauth' };
-  const { type, ...rest } = a;
+  const { type, tokens, ...rest } = a; // the OAuth 2.0 token list stays on this device
   return { type, [type]: Object.entries(rest).map(([key, value]) => ({ key, value, type: typeof value === 'boolean' ? 'boolean' : 'string' })) };
 }
 

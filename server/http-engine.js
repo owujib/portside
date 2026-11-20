@@ -118,12 +118,13 @@ export function tlsRange(disabled = []) {
   return { minVersion: on[0], maxVersion: on[on.length - 1] };
 }
 
-function sendOnce({ method, url, rawPath, headers, body, verifySSL, timeout, proxy, tls, maxSize, signal, disabledTlsProtocols, ciphers }) {
+function sendOnce({ method, url, rawPath, headers, body, verifySSL, timeout, proxy, tls, maxSize, signal, disabledTlsProtocols, ciphers, agent: connAgent }) {
   return new Promise((resolve, reject) => {
     const isHttps = url.protocol === 'https:';
     const lib = isHttps ? https : http;
     const t = { start: now() };
-    let agent = false;
+    // connAgent: a caller-supplied keep-alive agent (NTLM binds its handshake to one connection)
+    let agent = connAgent || false;
     if (proxy?.enabled && proxy.url && !bypassProxy(url.hostname, proxy.bypass)) {
       const pu = new URL(proxy.url.includes('://') ? proxy.url : 'http://' + proxy.url);
       if (proxy.auth?.username) {

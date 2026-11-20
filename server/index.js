@@ -7,7 +7,7 @@ import { Store } from './store.js';
 import { findPath } from '../shared/model.js';
 import { snapshotValues, persistChanged } from '../shared/variables.js';
 import { createScopes } from './sandbox.js';
-import { executeRequest, sendSimple } from './executor.js';
+import { executeRequest, sendSimple, applyAuthUpdate } from './executor.js';
 import { runCollection } from './runner.js';
 import { mockHandler } from './mock.js';
 import { MonitorScheduler } from './monitors.js';
@@ -194,6 +194,12 @@ app.post('/api/ws/:wid/send', wrap(async (req, res) => {
     col.variables = colVars;
     store.put(wid, 'collections', col);
     changed.collectionVariables = { id: col.id, values: colVars };
+  }
+  if (result.authUpdate) {
+    // token fetched or refreshed while sending: keep it where the auth is defined
+    if (applyAuthUpdate(col, result.authUpdate)) store.put(wid, 'collections', col);
+    changed.auth = { collectionId: col?.id || null, ...result.authUpdate };
+    delete result.authUpdate;
   }
 
   const saved = store.addResponse(wid, request.id, result);

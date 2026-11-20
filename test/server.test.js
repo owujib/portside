@@ -264,3 +264,88 @@ test('environments: scripts change current values, export keeps initial values, 
     await json('PUT', '/api/settings', { persistVariables: false });
   }
 });
+
+// Minimal NTLM server: issues a challenge on type 1 and verifies the NTLMv2 proof on type 3,
+// requiring the same TCP connection like IIS does.
+test('NTLM: handshake on one connection with a verified NTLMv2 response', async () => {
+  const { verifyAuthenticate } = await import('../server/ntlm.js');
+  const seen = [];
+  const srv = http.createServer((q, s) => {
+    const h = q.headers.authorization || '';
+    const msg = h.startsWith('NTLM ') ? Buffer.from(h.slice(5), 'base64') : null;
+    const type = msg && msg.length >= 12 ? msg.readUInt32LE(8) : 0;
+    seen.push({ type, port: q.socket.remotePort });
+    q.resume();
+    if (type === 1) {
+      const challenge = Buffer.from('0123456789abcdef', 'hex');
+      q.socket.ntlmChallenge = challenge;
+      const name = Buffer.from('TESTDOM', 'utf16le');
+      const info = Buffer.alloc(4); // MsvAvEOL
+      const b = Buffer.alloc(48);
+      b.write('NTLMSSP\0', 0, 'latin1');
+      b.writeUInt32LE(2, 8);
+      b.writeUInt16LE(name.length, 12), b.writeUInt16LE(name.length, 14), b.writeUInt32LE(48, 16);
+      b.writeUInt32LE(0x00808201, 20);
+      challenge.copy(b, 24);
+      b.writeUInt16LE(info.length, 40), b.writeUInt16LE(info.length, 42), b.writeUInt32LE(48 + name.length, 44);
+      return s.writeHead(401, { 'WWW-Authenticate': 'NTLM ' + Buffer.concat([b, name, info]).toString('base64') }).end();
+    }
+    if (type === 3) {
+      if (!q.socket.ntlmChallenge) return s.writeHead(401).end('handshake split across connections');
+      const v = verifyAuthenticate(h.slice(5), q.socket.ntlmChallenge, 'S3cret!');
+      return v.ok ? s.end(`welcome ${v.domain}/${v.user}`) : s.writeHead(401).end('bad proof');
+    }
+    s.writeHead(401, { 'WWW-Authenticate': 'NTLM' }).end();
+  });
+  await new Promise((r) => srv.listen(0, r));
+  const url = `http://127.0.0.1:${srv.address().port}/secure`;
+  try {
+    const ok = await json('POST', `/api/ws/${wid}/send`, { request: req({ url, auth: { type: 'ntlm', username: 'CORP\\alice', password: 'S3cret!' } }) });
+    assert.equal(ok.result.response.status, 200);
+    assert.equal(Buffer.from(ok.result.response.bodyBase64, 'base64').toString(), 'welcome CORP/alice');
+    assert.deepEqual(seen.map((x) => x.type), [1, 3]);
+    assert.equal(seen[0].port, seen[1].port, 'both legs used the same connection');
+    const bad = await json('POST', `/api/ws/${wid}/send`, { request: req({ url, auth: { type: 'ntlm', username: 'alice', domain: 'CORP', password: 'wrong' } }) });
+    assert.equal(bad.result.response.status, 401);
+  } finally {
+    srv.closeAllConnections();
+    srv.close();
+  }
+});
+
+test('OAuth 2.0: expired token is refreshed before sending and stored on the collection', async () => {
+  let refreshCalls = 0;
+  const srv = http.createServer((q, s) => {
+    let body = '';
+    q.on('data', (c) => (body += c));
+    q.on('end', () => {
+      if (q.url === '/token') {
+        refreshCalls++;
+        const p = new URLSearchParams(body);
+        if (p.get('grant_type') !== 'refresh_token' || p.get('refresh_token') !== 'R1') return s.writeHead(400).end('{"error":"invalid_grant"}');
+        return s.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ access_token: 'NEW-TOKEN', refresh_token: 'R2', expires_in: 3600, token_type: 'Bearer' }));
+      }
+      s.end(q.headers.authorization || 'none');
+    });
+  });
+  await new Promise((r) => srv.listen(0, r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const r1 = req({ id: 'oauth-req', url: base + '/api', auth: { type: 'inherit' } });
+    const col = { id: 'col-oauth', name: 'OAuth', items: [r1], variables: [], auth: { type: 'oauth2', accessToken: 'OLD', refreshToken: 'R1', expiresAt: Date.now() - 1000, accessTokenUrl: base + '/token', clientId: 'c', clientSecret: 's' } };
+    await json('PUT', `/api/ws/${wid}/collections/col-oauth`, col);
+    const out = await json('POST', `/api/ws/${wid}/send`, { collectionId: 'col-oauth', request: r1 });
+    assert.equal(Buffer.from(out.result.response.bodyBase64, 'base64').toString(), 'Bearer NEW-TOKEN');
+    assert.equal(out.changed.auth.nodeId, 'col-oauth');
+    const saved = await json('GET', `/api/ws/${wid}/collections/col-oauth`).catch(() => null);
+    const stored = saved?.auth || (await json('GET', `/api/ws/${wid}/state`)).collections.find((c) => c.id === 'col-oauth').auth;
+    assert.deepEqual([stored.accessToken, stored.refreshToken], ['NEW-TOKEN', 'R2']);
+    // second send reuses the stored token without refreshing again
+    const again = await json('POST', `/api/ws/${wid}/send`, { collectionId: 'col-oauth', request: r1 });
+    assert.equal(Buffer.from(again.result.response.bodyBase64, 'base64').toString(), 'Bearer NEW-TOKEN');
+    assert.equal(refreshCalls, 1);
+  } finally {
+    srv.closeAllConnections();
+    srv.close();
+  }
+});

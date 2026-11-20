@@ -2,7 +2,7 @@
 import { findItem, findPath, flattenRequests } from '../shared/model.js';
 import { createScopes } from './sandbox.js';
 import { snapshotValues, persistChanged } from '../shared/variables.js';
-import { executeRequest } from './executor.js';
+import { executeRequest, applyAuthUpdate } from './executor.js';
 
 const sleep = (ms, signal) =>
   new Promise((r) => {
@@ -82,6 +82,7 @@ export async function runCollection(opts, emit = () => {}, signal) {
         info: { iteration: it, iterationCount: iterations },
         signal,
       });
+      if (r.authUpdate) applyAuthUpdate(col, r.authUpdate); // later requests reuse the new token
       summary.requests++;
       if (r.error) summary.failedRequests++;
       for (const t of r.tests) {

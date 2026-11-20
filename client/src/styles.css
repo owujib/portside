@@ -995,3 +995,18 @@ input.plain:focus { background: var(--bg-input); box-shadow: inset 0 0 0 1px var
 .ql-table td.ql-scope { width: 1%; white-space: nowrap; font-size: 10px; color: var(--content-color-tertiary); }
 .ql-table tr.modified td:first-child { box-shadow: inset 2px 0 0 var(--base-color-brand); }
 .panel-filter { margin: 4px 8px; }
+
+/* ---------- Phase 6: auth ---------- */
+.secret-input { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1; }
+.secret-input > .var-input, .secret-input > textarea { flex: 1; min-width: 0; }
+.secret-input.multi { align-items: flex-start; }
+.secret-mask { flex: 1; min-height: 32px; padding: 6px 8px; border: 1px solid var(--border-color-default); border-radius: 4px; font-family: var(--font-mono, monospace); font-size: 12px; color: var(--content-color-secondary); cursor: pointer; overflow: hidden; }
+.warn-text { color: #b98000; }
+.token-manager { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--border-color-default); border-radius: 6px; background: var(--background-color-secondary); }
+.token-row { padding: 6px 8px; border-radius: 4px; border: 1px solid transparent; }
+.token-row.current { border-color: var(--border-color-default); background: var(--background-color-primary); }
+.token-row .row { align-items: center; }
+.token-name { font-weight: 600; }
+.token-details { display: grid; grid-template-columns: 120px 1fr; gap: 2px 12px; margin: 6px 0 2px 4px; font-size: 12px; }
+.token-details dt { color: var(--content-color-secondary); }
+.token-details dd { margin: 0; }

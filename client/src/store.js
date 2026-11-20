@@ -660,6 +660,28 @@ export const useStore = create((set, get) => ({
     if (t?.execId) api.cancel(t.execId);
   },
   applyChanged(changed = {}) {
+    if (changed.auth) {
+      // an OAuth 2.0 token was fetched or refreshed while sending: store it where the auth lives
+      const { collectionId, nodeId, patch } = changed.auth;
+      if (collectionId)
+        set((s) => ({
+          collections: s.collections.map((c) => {
+            if (c.id !== collectionId) return c;
+            const nc = clone(c);
+            const node = nc.id === nodeId ? nc : findItem(nc, nodeId);
+            if (node?.auth) Object.assign(node.auth, patch);
+            return nc;
+          }),
+        }));
+      set((s) => ({
+        tabs: s.tabs.map((t) => {
+          if (t.refId !== nodeId || !t.draft?.auth) return t;
+          const clean = !isDirty(t);
+          const draft = { ...t.draft, auth: { ...t.draft.auth, ...patch } };
+          return { ...t, draft, saved: clean ? snap(draft) : t.saved };
+        }),
+      }));
+    }
     if (changed.globals) {
       set({ globals: { values: changed.globals } });
       get().syncTab('globals', 'globals', { values: changed.globals });

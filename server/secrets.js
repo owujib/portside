@@ -67,6 +67,15 @@ export const SECRET_AUTH_FIELDS = new Set([
 ]);
 const VAR_LISTS = new Set(['values', 'variables']);
 
+/** Secret fields inside an auth object, including nested ones (e.g. the OAuth 2.0 token list). */
+function authSecrets(node, fn) {
+  if (Array.isArray(node)) return node.map((x) => authSecrets(x, fn));
+  if (!node || typeof node !== 'object') return node;
+  const a = {};
+  for (const [k, v] of Object.entries(node)) a[k] = SECRET_AUTH_FIELDS.has(k) && typeof v === 'string' ? fn(v) : authSecrets(v, fn);
+  return a;
+}
+
 /** Returns a deep copy of `doc` with every secret field transformed by `fn` (encrypt or decrypt). */
 export function mapSecrets(doc, fn) {
   const walk = (node, parentKey) => {
@@ -84,9 +93,7 @@ export function mapSecrets(doc, fn) {
     const out = {};
     for (const [k, v] of Object.entries(node)) {
       if (k === 'auth' && v && typeof v === 'object' && !Array.isArray(v)) {
-        const a = {};
-        for (const [ak, av] of Object.entries(v)) a[ak] = SECRET_AUTH_FIELDS.has(ak) && typeof av === 'string' ? fn(av) : walk(av, ak);
-        out[k] = a;
+        out[k] = authSecrets(v, fn);
       } else out[k] = walk(v, k);
     }
     return out;
