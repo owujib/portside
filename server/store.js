@@ -57,7 +57,18 @@ const MIGRATIONS = [
   // 2: collection run history (Runs tab)
   `CREATE TABLE runs (id TEXT PRIMARY KEY, wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, collection_id TEXT NOT NULL, ts INTEGER NOT NULL, data TEXT NOT NULL);
    CREATE INDEX runs_col ON runs (wid, collection_id, ts DESC);`,
+  // 3: history, saved responses and run results are encrypted as whole records (they hold sent
+  //    Authorization headers and response bodies, not just fields marked secret)
+  (store) => {
+    for (const table of ['history', 'responses', 'runs']) {
+      const upd = store.db.prepare(`UPDATE ${table} SET data = ? WHERE id = ?`);
+      for (const r of store.db.prepare(`SELECT id, data FROM ${table}`).all()) if (!r.data.startsWith(RECORD_PREFIX)) upd.run(store.encRecord(store.dec(r.data)), r.id);
+    }
+  },
+  // 4: orphaned change-log rows from deleted workspaces
+  `DELETE FROM changes WHERE wid NOT IN (SELECT id FROM workspaces);`,
 ];
+const RECORD_PREFIX = 'enc:v1:';
 
 export class Store {
   constructor(dir = DATA_DIR, { key } = {}) {
@@ -95,11 +106,21 @@ export class Store {
       const aside = `${this.dbFile}.corrupt-${Date.now()}`;
       console.error(`Database problem (${e.message}); moved to ${aside}`);
       for (const ext of ['', '-wal', '-shm']) if (fs.existsSync(this.dbFile + ext)) fs.renameSync(this.dbFile + ext, aside + ext);
-      const latest = this.backups()[0];
-      if (latest) {
-        fs.copyFileSync(latest, this.dbFile);
-        console.error(`Restored ${latest}`);
+      // newest backup that itself passes the integrity check
+      let restored = null;
+      for (const b of this.backups()) {
+        try {
+          const probe = new DatabaseSync(b, { readOnly: true });
+          const r = probe.prepare('PRAGMA quick_check').get();
+          probe.close();
+          if (Object.values(r)[0] !== 'ok') continue;
+          fs.copyFileSync(b, this.dbFile);
+          restored = b;
+          break;
+        } catch {}
       }
+      if (restored) console.error(`Restored ${restored}`);
+      this.recovery = { at: Date.now(), reason: e.message, movedTo: path.basename(aside), restoredFrom: restored ? path.basename(restored) : null };
       db = new DatabaseSync(this.dbFile);
     }
     db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
@@ -111,9 +132,12 @@ export class Store {
     const row = this.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
     const current = row ? Number(row.value) : 0;
     if (current > MIGRATIONS.length) throw new Error(`This data was written by a newer Dispatch (schema ${current}); please update Dispatch.`);
+    if (current > 0 && current < MIGRATIONS.length) this.backupNow(`pre-v${MIGRATIONS.length}`); // keep the old data before upgrading
     for (let v = current; v < MIGRATIONS.length; v++) {
       this.tx(() => {
-        this.db.exec(MIGRATIONS[v]);
+        const m = MIGRATIONS[v];
+        if (typeof m === 'function') m(this);
+        else this.db.exec(m);
         this.db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(v + 1));
       });
     }
@@ -154,21 +178,73 @@ export class Store {
     if (!fs.existsSync(d)) return [];
     return fs
       .readdirSync(d)
-      .filter((f) => /^dispatch-\d+\.db$/.test(f))
+      .filter((f) => /^dispatch-\d+(-[\w-]+)?\.db$/.test(f))
       .sort()
       .reverse()
       .map((f) => path.join(d, f));
   }
+  /** Consistent copy of the database right now (VACUUM INTO). label: e.g. "manual", "pre-v4". */
+  backupNow(label = 'manual') {
+    const d = path.join(this.dir, 'backups');
+    fs.mkdirSync(d, { recursive: true });
+    const target = path.join(d, `dispatch-${Date.now()}-${String(label).replace(/[^\w-]/g, '')}.db`);
+    this.db.prepare('VACUUM INTO ?').run(target);
+    this.pruneBackups();
+    return target;
+  }
+  pruneBackups() {
+    // keep the newest BACKUPS_KEPT automatic backups; manual and pre-upgrade copies are kept 10 deep
+    const all = this.backups();
+    const auto = all.filter((f) => /dispatch-\d+\.db$/.test(f));
+    const labelled = all.filter((f) => !/dispatch-\d+\.db$/.test(f));
+    for (const old of [...auto.slice(BACKUPS_KEPT), ...labelled.slice(10)]) fs.rmSync(old, { force: true });
+  }
+  backupInfo() {
+    return this.backups().map((f) => {
+      const m = path.basename(f).match(/^dispatch-(\d+)(?:-([\w-]+))?\.db$/);
+      return { file: path.basename(f), ts: Number(m[1]), kind: m[2] || 'automatic', size: fs.statSync(f).size };
+    });
+  }
   async backupIfDue(maxAgeMs = 24 * 3600 * 1000) {
-    const last = this.backups()[0];
+    const last = this.backups().find((f) => /dispatch-\d+\.db$/.test(f));
     const ts = last ? Number(path.basename(last).match(/\d+/)[0]) : 0;
     if (Date.now() - ts < maxAgeMs) return null;
     const d = path.join(this.dir, 'backups');
     fs.mkdirSync(d, { recursive: true });
     const target = path.join(d, `dispatch-${Date.now()}.db`);
     await backup(this.db, target);
-    for (const old of this.backups().slice(BACKUPS_KEPT)) fs.rmSync(old, { force: true });
+    this.pruneBackups();
     return target;
+  }
+
+  // ---- whole-record encryption (history, responses, runs) ----
+  encRecord(obj) {
+    return this.cipher.encrypt(obj);
+  }
+  decRecord(text) {
+    if (typeof text === 'string' && text.startsWith(RECORD_PREFIX)) {
+      const v = this.cipher.decrypt(text);
+      if (v === '') throw new Error('record could not be decrypted (wrong key or damaged)');
+      return v;
+    }
+    return this.dec(text); // rows written before migration 3
+  }
+  /** Decodes rows one by one; a damaged row is reported and skipped instead of failing the whole list. */
+  decRows(rows, what, decode = (d) => this.decRecord(d)) {
+    const out = [];
+    for (const r of rows) {
+      try {
+        out.push(decode(r.data));
+      } catch (e) {
+        this.reportProblem(what, r.id, e);
+      }
+    }
+    return out;
+  }
+  reportProblem(what, id, e) {
+    this.problems ||= [];
+    if (!this.problems.some((p) => p.what === what && p.id === id)) this.problems.push({ what, id, error: e.message, at: Date.now() });
+    console.error(`Skipped damaged ${what} ${id}: ${e.message}`);
   }
 
   // ---- (de)serialisation with secret encryption ----
@@ -217,7 +293,13 @@ export class Store {
       for (const k of KINDS) st[k] = [];
       for (const r of this.db.prepare('SELECT kind, id, data FROM documents WHERE wid = ? ORDER BY position').all(wid)) {
         if (!st[r.kind]) continue;
-        st[r.kind].push(this.dec(r.data));
+        try {
+          st[r.kind].push(this.dec(r.data));
+        } catch (e) {
+          // left untouched in the database (not overwritten or deleted) so it can be recovered from a backup
+          this.reportProblem(`${r.kind.replace(/s$/, '')}`, r.id, e);
+          continue;
+        }
         this.written.set(`${wid}|${r.kind}|${r.id}`, r.data);
       }
       const s = this.db.prepare('SELECT globals, extra FROM workspace_state WHERE wid = ?').get(wid);
@@ -320,12 +402,12 @@ export class Store {
   // ---- history ----
   history(wid) {
     this.ws(wid);
-    return this.db.prepare('SELECT data FROM history WHERE wid = ? ORDER BY ts DESC LIMIT ?').all(wid, HISTORY_CAP).map((r) => this.dec(r.data));
+    return this.decRows(this.db.prepare('SELECT id, data FROM history WHERE wid = ? ORDER BY ts DESC LIMIT ?').all(wid, HISTORY_CAP), 'history entry');
   }
   addHistory(wid, entry) {
     if (!this.settings.historyEnabled) return;
     this.tx(() => {
-      this.db.prepare('INSERT OR REPLACE INTO history (id, wid, ts, data) VALUES (?, ?, ?, ?)').run(entry.id, wid, entry.ts, this.enc(entry));
+      this.db.prepare('INSERT OR REPLACE INTO history (id, wid, ts, data) VALUES (?, ?, ?, ?)').run(entry.id, wid, entry.ts, this.encRecord(entry));
       this.db
         .prepare('DELETE FROM history WHERE wid = ? AND id NOT IN (SELECT id FROM history WHERE wid = ? ORDER BY ts DESC LIMIT ?)')
         .run(wid, wid, HISTORY_CAP);
@@ -349,9 +431,9 @@ export class Store {
   responses(wid, reqId) {
     if (!this.validReqId(reqId)) return [];
     return this.db
-      .prepare('SELECT data FROM responses WHERE wid = ? AND req_id = ? ORDER BY ts DESC LIMIT ?')
+      .prepare('SELECT id, data FROM responses WHERE wid = ? AND req_id = ? ORDER BY ts DESC LIMIT ?')
       .all(wid, reqId, RESPONSE_CAP)
-      .map((r) => this.dec(r.data));
+      .reduce((acc, r) => acc.concat(this.decRows([r], 'saved response')), []);
   }
   addResponse(wid, reqId, result) {
     if (!this.validReqId(reqId) || (!result.response && !result.error)) return null;
@@ -363,7 +445,7 @@ export class Store {
     }
     const entry = { id: uid(), ts: Date.now(), result: r };
     this.tx(() => {
-      this.db.prepare('INSERT INTO responses (id, wid, req_id, ts, data) VALUES (?, ?, ?, ?, ?)').run(entry.id, wid, reqId, entry.ts, this.enc(entry));
+      this.db.prepare('INSERT INTO responses (id, wid, req_id, ts, data) VALUES (?, ?, ?, ?, ?)').run(entry.id, wid, reqId, entry.ts, this.encRecord(entry));
       this.db
         .prepare('DELETE FROM responses WHERE wid = ? AND req_id = ? AND id NOT IN (SELECT id FROM responses WHERE wid = ? AND req_id = ? ORDER BY ts DESC LIMIT ?)')
         .run(wid, reqId, wid, reqId, RESPONSE_CAP);
@@ -379,7 +461,7 @@ export class Store {
     const id = uid();
     const run = { id, collectionId, ...summary };
     this.tx(() => {
-      this.db.prepare('INSERT INTO runs (id, wid, collection_id, ts, data) VALUES (?, ?, ?, ?, ?)').run(id, wid, collectionId, summary.startedAt ?? Date.now(), this.enc(run));
+      this.db.prepare('INSERT INTO runs (id, wid, collection_id, ts, data) VALUES (?, ?, ?, ?, ?)').run(id, wid, collectionId, summary.startedAt ?? Date.now(), this.encRecord(run));
       this.db
         .prepare('DELETE FROM runs WHERE wid = ? AND collection_id = ? AND id NOT IN (SELECT id FROM runs WHERE wid = ? AND collection_id = ? ORDER BY ts DESC LIMIT ?)')
         .run(wid, collectionId, wid, collectionId, RUNS_CAP);
@@ -387,14 +469,11 @@ export class Store {
     return run;
   }
   runs(wid, collectionId) {
-    return this.db.prepare('SELECT data FROM runs WHERE wid = ? AND collection_id = ? ORDER BY ts DESC').all(wid, collectionId).map((r) => {
-      const { results, ...rest } = this.dec(r.data);
-      return { ...rest, resultCount: results?.length || 0 };
-    });
+    return this.decRows(this.db.prepare('SELECT id, data FROM runs WHERE wid = ? AND collection_id = ? ORDER BY ts DESC').all(wid, collectionId), 'run').map(({ results, ...rest }) => ({ ...rest, resultCount: results?.length || 0 }));
   }
   run(wid, id) {
-    const r = this.db.prepare('SELECT data FROM runs WHERE wid = ? AND id = ?').get(wid, id);
-    return r ? this.dec(r.data) : null;
+    const r = this.db.prepare('SELECT id, data FROM runs WHERE wid = ? AND id = ?').get(wid, id);
+    return r ? (this.decRows([r], 'run')[0] ?? null) : null;
   }
   deleteRuns(wid, collectionId, id) {
     if (id) this.db.prepare('DELETE FROM runs WHERE wid = ? AND id = ?').run(wid, id);
@@ -433,6 +512,82 @@ export class Store {
       .map((x) => ({ id: x.id || crypto.randomUUID(), key: x.key.trim(), value: String(x.value ?? ''), allowedDomains: String(x.allowedDomains ?? ''), enabled: x.enabled !== false }));
     this.writeSetting('vault', { data: this.cipher.encrypt(clean) });
     return clean;
+  }
+
+  // ---- UI state (open tabs with unsaved drafts, layout, preferences), encrypted ----
+  // Stored here rather than only in the browser: the desktop app's port (and so the page origin and its
+  // localStorage) can change between launches. Values are { v, t } with t = time of the change.
+  uiState() {
+    const rec = this.readSetting('ui');
+    const v = rec?.data ? this.cipher.decrypt(rec.data) : {};
+    return v && typeof v === 'object' ? v : {};
+  }
+  setUiState({ set = {}, remove = [] } = {}) {
+    const cur = this.uiState();
+    for (const [k, val] of Object.entries(set)) if (!cur[k] || !(cur[k].t > val?.t)) cur[k] = { v: val?.v ?? null, t: Number(val?.t) || Date.now() };
+    for (const k of remove) delete cur[k];
+    this.writeSetting('ui', { data: this.cipher.encrypt(cur) });
+    return Object.keys(cur).length;
+  }
+
+  // ---- storage status, restore, old v1 data ----
+  legacyFolders() {
+    return fs
+      .readdirSync(this.dir)
+      .filter((f) => /^legacy-json-\d+$/.test(f))
+      .map((f) => ({ name: f, ts: Number(f.slice(12)) }));
+  }
+  deleteLegacy(name) {
+    if (!/^legacy-json-\d+$/.test(name)) throw Object.assign(new Error('Not a legacy data folder'), { status: 400 });
+    fs.rmSync(path.join(this.dir, name), { recursive: true, force: true });
+  }
+  storageStatus() {
+    const size = (f) => (fs.existsSync(f) ? fs.statSync(f).size : 0);
+    return {
+      dir: this.dir,
+      schemaVersion: this.schemaVersion,
+      databaseBytes: size(this.dbFile) + size(this.dbFile + '-wal'),
+      encryption: (() => {
+        if (process.env.DISPATCH_SECRET_KEY) return 'key from DISPATCH_SECRET_KEY';
+        try {
+          const p = JSON.parse(fs.readFileSync(path.join(this.dir, 'secret.key'), 'utf8')).protection;
+          return p === 'dpapi' ? 'AES-256-GCM, key protected by Windows (DPAPI)' : 'AES-256-GCM, key in a file readable only by you';
+        } catch {
+          return 'AES-256-GCM';
+        }
+      })(),
+      backups: this.backupInfo(),
+      recovery: this.recovery || null,
+      problems: this.problems || [],
+      legacy: this.legacyFolders(),
+    };
+  }
+  /** Replaces the live database with a backup (after checking it), keeping a copy of the current data first. */
+  restoreBackup(file) {
+    const src = this.backups().find((f) => path.basename(f) === file);
+    if (!src) throw Object.assign(new Error('Backup not found'), { status: 404 });
+    const probe = new DatabaseSync(src, { readOnly: true });
+    let ok;
+    try {
+      ok = Object.values(probe.prepare('PRAGMA quick_check').get())[0];
+      const v = Number(probe.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value || 0);
+      if (v > MIGRATIONS.length) throw Object.assign(new Error('That backup was made by a newer Dispatch'), { status: 400 });
+    } finally {
+      probe.close();
+    }
+    if (ok !== 'ok') throw Object.assign(new Error('That backup is damaged: ' + ok), { status: 400 });
+    const keep = this.backupNow('before-restore');
+    this.db.close();
+    for (const ext of ['-wal', '-shm']) fs.rmSync(this.dbFile + ext, { force: true });
+    fs.copyFileSync(src, this.dbFile);
+    this.db = this.open();
+    this.migrate();
+    this.cache.clear();
+    this.written.clear();
+    this.jars.clear();
+    this.problems = [];
+    this.settings = { ...defaultSettings(), ...(this.readSetting('app') || {}) };
+    return { restored: file, previousDataSavedAs: path.basename(keep) };
   }
 
   // ---- settings ----
@@ -486,13 +641,13 @@ export class Store {
         for (const kind of KINDS) (st[kind] || []).forEach((obj, i) => this.writeDoc(w.id, kind, obj, i));
         this.db.prepare('UPDATE workspace_state SET globals = ?, extra = ? WHERE wid = ?').run(this.enc(st.globals || { values: [] }), JSON.stringify({ seeded: !!st._seeded || (st.environments || []).length > 0 }), w.id);
         for (const h of read(path.join(wd, 'history.json'), []).slice(0, HISTORY_CAP))
-          this.db.prepare('INSERT OR IGNORE INTO history (id, wid, ts, data) VALUES (?, ?, ?, ?)').run(h.id || uid(), w.id, h.ts || 0, this.enc(h));
+          this.db.prepare('INSERT OR IGNORE INTO history (id, wid, ts, data) VALUES (?, ?, ?, ?)').run(h.id || uid(), w.id, h.ts || 0, this.encRecord(h));
         const rd = path.join(wd, 'responses');
         if (fs.existsSync(rd))
           for (const f of fs.readdirSync(rd).filter((x) => x.endsWith('.json'))) {
             const reqId = f.slice(0, -5);
             for (const e of read(path.join(rd, f), []))
-              this.db.prepare('INSERT OR IGNORE INTO responses (id, wid, req_id, ts, data) VALUES (?, ?, ?, ?, ?)').run(e.id, w.id, reqId, e.ts, this.enc(e));
+              this.db.prepare('INSERT OR IGNORE INTO responses (id, wid, req_id, ts, data) VALUES (?, ?, ?, ?, ?)').run(e.id, w.id, reqId, e.ts, this.encRecord(e));
           }
         const cookies = read(path.join(wd, 'cookies.json'), null);
         if (cookies) this.db.prepare('INSERT OR REPLACE INTO cookies (wid, data) VALUES (?, ?)').run(w.id, this.cipher.encrypt(JSON.stringify(cookies)));

@@ -16,6 +16,28 @@ import {
   walk,
 } from '@shared/model.js';
 
+// UI state (open tabs and drafts, layout, preferences). Kept in localStorage for speed and mirrored to the
+// local server (encrypted in the database), because the desktop app's port, and with it this page's
+// localStorage, can change between launches. Each key carries the time of its last change; the newer copy wins.
+const TS_KEY = '__dispatch_ts';
+const readTs = () => {
+  try {
+    return JSON.parse(localStorage.getItem(TS_KEY) || '{}');
+  } catch {
+    return {};
+  }
+};
+let pending = {};
+let pushTimer = null;
+const pushUi = (keepalive = false) => {
+  clearTimeout(pushTimer);
+  const set = pending;
+  pending = {};
+  if (!Object.keys(set).length) return;
+  fetch('/api/ui-state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ set }), keepalive: keepalive && JSON.stringify(set).length < 60000 }).catch(() => {
+    pending = { ...set, ...pending }; // retry with the next change
+  });
+};
 const LS = {
   get(k, d) {
     try {
@@ -26,9 +48,46 @@ const LS = {
     }
   },
   set(k, v) {
+    const t = Date.now();
     try {
       localStorage.setItem(k, JSON.stringify(v));
+      const ts = readTs();
+      ts[k] = t;
+      localStorage.setItem(TS_KEY, JSON.stringify(ts));
     } catch {}
+    pending[k] = { v, t };
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(pushUi, 500);
+  },
+  /** send queued changes now (page hide / unload) */
+  flush: () => pushUi(true),
+  /** Merge the server copy into localStorage (newer wins) and send back what only this browser has. */
+  async hydrate() {
+    let server = {};
+    try {
+      const r = await fetch('/api/ui-state');
+      if (r.ok) server = await r.json();
+    } catch {
+      return;
+    }
+    const ts = readTs();
+    for (const [k, { v, t }] of Object.entries(server)) {
+      if ((ts[k] || 0) >= t) continue;
+      try {
+        localStorage.setItem(k, JSON.stringify(v));
+        ts[k] = t;
+      } catch {}
+    }
+    for (const [k, t] of Object.entries(ts)) {
+      if (server[k] && server[k].t >= t) continue;
+      try {
+        pending[k] = { v: JSON.parse(localStorage.getItem(k)), t };
+      } catch {}
+    }
+    try {
+      localStorage.setItem(TS_KEY, JSON.stringify(ts));
+    } catch {}
+    pushUi();
   },
 };
 export { LS };
@@ -69,7 +128,11 @@ export const useStore = create((set, get) => ({
 
   // ---------------- boot ----------------
   async init() {
-    const [workspaces, settings] = await Promise.all([api.workspaces(), api.settings()]);
+    await LS.hydrate();
+    // preferences read when the store was created may be stale before hydration
+    set({ sidebar: LS.get('sidebar', 'collections'), sidebarWidth: LS.get('sidebarWidth', 300), sidebarCollapsed: LS.get('sidebarCollapsed', false), expanded: LS.get('expanded', {}), theme: LS.get('theme', 'dark') });
+    const [workspaces, settings, storage] = await Promise.all([api.workspaces(), api.settings(), api.storage().catch(() => null)]);
+    set({ storage });
     const saved = LS.get('wid', null);
     const wid = workspaces.some((w) => w.id === saved) ? saved : workspaces[0].id;
     set({ workspaces, settings });

@@ -145,7 +145,14 @@ async function main() {
   const token = crypto.randomBytes(24).toString('base64url');
   process.env.DISPATCH_TOKEN = token;
   process.env.DISPATCH_EMBEDDED = '1';
-  process.env.PORT = '0';
+  // reuse the previous port when it is free: the page origin (and its browser storage) then stays the same
+  const portFile = path.join(appHome, 'last-port');
+  let lastPort = 0;
+  try {
+    lastPort = Number(fs.readFileSync(portFile, 'utf8')) || 0;
+  } catch {}
+  process.env.PORT = lastPort >= 1024 && lastPort < 65536 ? String(lastPort) : '0';
+  process.env.DISPATCH_PORT_FALLBACK = '1';
   process.env.HOST = '127.0.0.1';
   process.env.DISPATCH_DATA = dataDir();
   fs.mkdirSync(process.env.DISPATCH_DATA, { recursive: true });
@@ -159,6 +166,9 @@ async function main() {
     fatal(`Dispatch could not start its local server:\n${e.message}`);
   }
   fs.writeFileSync(lockFile, JSON.stringify({ port, pid: process.pid, token, version: VERSION, data: process.env.DISPATCH_DATA }), { mode: 0o600 });
+  try {
+    fs.writeFileSync(portFile, String(port));
+  } catch {}
   console.log(`Dispatch ${VERSION} ready on port ${port}; data in ${process.env.DISPATCH_DATA}`);
 
   const quit = async () => {

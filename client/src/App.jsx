@@ -162,6 +162,29 @@ function StatusBar() {
   );
 }
 
+/** Shown once after a start where the database had to be recovered or damaged items were skipped. */
+function StorageNotice() {
+  const storage = useStore((s) => s.storage);
+  const [hidden, setHidden] = useState(false);
+  if (hidden || !storage || (!storage.recovery && !storage.problems?.length)) return null;
+  return (
+    <div className="storage-notice" role="alert">
+      <Icon name="alert" size={14} />
+      <span>
+        {storage.recovery
+          ? storage.recovery.restoredFrom
+            ? 'Your data was damaged and has been restored from the last backup. Recent changes may be missing.'
+            : 'Your data was damaged and no backup was available.'
+          : `${storage.problems.length} damaged item(s) could not be loaded.`}
+      </span>
+      <button className="link-btn" onClick={() => useStore.getState().openModal({ type: 'settings', tab: 'data' })}>
+        Details
+      </button>
+      <IconButton icon="x" title="Dismiss" onClick={() => setHidden(true)} />
+    </div>
+  );
+}
+
 function Toasts() {
   const toasts = useStore((s) => s.toasts);
   return (
@@ -199,8 +222,8 @@ export default function App() {
     const onKey = handleShortcut;
     window.addEventListener('keydown', onKey);
     // drafts live in localStorage: flush them whenever the page may go away
-    const beforeUnload = () => useStore.getState().flushTabs();
-    const onVis = () => document.visibilityState === 'hidden' && useStore.getState().flushTabs();
+    const beforeUnload = () => (useStore.getState().flushTabs(), LS.flush());
+    const onVis = () => document.visibilityState === 'hidden' && (useStore.getState().flushTabs(), LS.flush());
     window.addEventListener('beforeunload', beforeUnload);
     document.addEventListener('visibilitychange', onVis);
     return () => {
@@ -255,6 +278,7 @@ export default function App() {
       </div>
       <StatusBar />
       <Modals />
+      <StorageNotice />
       <Toasts />
     </div>
   );

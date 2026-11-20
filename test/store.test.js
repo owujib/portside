@@ -15,7 +15,7 @@ const rm = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, r
 test('fresh store migrates to the latest schema and seeds a workspace', () => {
   const dir = tmp();
   const s = new Store(dir, { key });
-  assert.equal(s.schemaVersion, 2);
+  assert.equal(s.schemaVersion, 4);
   const [w] = s.listWorkspaces();
   assert.equal(w.name, 'My Workspace');
   assert.equal(s.list(w.id, 'environments')[0].name, 'Local');
@@ -149,7 +149,7 @@ test('migration 2 upgrades an existing v1 database and run history is capped per
   s.db.exec("DROP TABLE runs; UPDATE meta SET value = '1' WHERE key = 'schema_version'");
   s.close();
   const s2 = new Store(dir, { key });
-  assert.equal(s2.schemaVersion, 2);
+  assert.equal(s2.schemaVersion, 4);
   for (let i = 0; i < 55; i++) s2.addRun(wid, 'c1', { startedAt: i, requests: 1, results: [{ name: 'r' }] });
   s2.addRun(wid, 'c2', { startedAt: 1, results: [] });
   const runs = s2.runs(wid, 'c1');

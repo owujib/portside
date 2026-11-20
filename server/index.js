@@ -412,6 +412,20 @@ app.get('/api/files/:id', wrap((req, res) => {
 
 // ---------------- settings ----------------
 app.get('/api/settings', (req, res) => res.json(store.settings));
+// ---------------- storage: status, backups, restore, UI state ----------------
+app.get('/api/storage', (req, res) => res.json(store.storageStatus()));
+app.post('/api/storage/backup', wrap((req, res) => res.json({ file: path.basename(store.backupNow('manual')) })));
+app.post('/api/storage/restore', wrap((req, res) => {
+  const out = store.restoreBackup(String(req.body?.file || ''));
+  monitors.reload?.();
+  res.json(out);
+}));
+app.delete('/api/storage/legacy/:name', wrap((req, res) => {
+  store.deleteLegacy(req.params.name);
+  res.json({ ok: true });
+}));
+app.get('/api/ui-state', (req, res) => res.json(store.uiState()));
+app.put('/api/ui-state', express.json({ limit: '50mb' }), wrap((req, res) => res.json({ keys: store.setUiState(req.body || {}) })));
 // vault (all workspaces share it; values never leave this machine except to the UI of this app)
 app.get('/api/vault', (req, res) => res.json(store.vault()));
 app.put('/api/vault', (req, res) => res.json(store.setVault(req.body?.secrets)));
@@ -456,13 +470,17 @@ attachWsRelay(server, store, guard);
 /** Resolves with the actual port once listening (PORT=0 lets the OS pick a free one, used by the desktop app). */
 export const ready = new Promise((resolve, reject) => {
   server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE' && process.env.DISPATCH_PORT_FALLBACK === '1' && !server.triedFallback) {
+      server.triedFallback = true;
+      return server.listen(0, HOST);
+    }
     if (e.code === 'EADDRINUSE' && !process.env.DISPATCH_EMBEDDED) {
       console.error(`Port ${PORT} is already in use (is Dispatch already running?). Stop the other process or start with another port, e.g. PORT=4001.`);
       process.exit(1);
     }
     reject(e);
   });
-  server.listen(process.env.PORT === '0' ? 0 : PORT, HOST, () => {
+  server.once('listening', () => {
     const port = server.address().port;
     monitors.start();
     store.backupIfDue().catch((e) => console.warn('Backup failed: ' + e.message));
@@ -471,6 +489,7 @@ export const ready = new Promise((resolve, reject) => {
       console.warn('WARNING: listening on a non-loopback address without DISPATCH_AUTH. Anyone who can reach this port can send requests and run scripts as this machine.');
     resolve(port);
   });
+  server.listen(process.env.PORT === '0' ? 0 : PORT, HOST);
 });
 
 export function shutdown() {

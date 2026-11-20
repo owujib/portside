@@ -729,12 +729,146 @@ function SettingsModal({ modal, close }) {
   );
 }
 
+
+function fmtSize(n) {
+  return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+}
+/** Where data lives, backups (create / restore), recovery notices and old unencrypted v1 data. */
+function StorageSection() {
+  const toast = useStore((s) => s.toast);
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.storage().then(setSt, (e) => toast(e.message, 'error'));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!st) return <div className="hint">Loading storage information…</div>;
+  const restore = (b) =>
+    useStore.getState().openModal({
+      type: 'confirm',
+      title: 'Restore backup',
+      message: `Replace all current data with the backup from ${new Date(b.ts).toLocaleString()}? Your current data is saved as a backup first, so you can switch back.`,
+      confirmLabel: 'Restore',
+      onConfirm: async () => {
+        try {
+          const r = await api.restoreBackup(b.file);
+          toast(`Restored. Previous data saved as ${r.previousDataSavedAs}`, 'success');
+          setTimeout(() => location.reload(), 600);
+        } catch (e) {
+          toast(e.message, 'error');
+        }
+      },
+    });
+  return (
+    <>
+      {st.recovery && (
+        <div className="notice bad">
+          <b>The database was damaged when Dispatch started.</b> It was moved to <code>{st.recovery.movedTo}</code>{' '}
+          {st.recovery.restoredFrom ? (
+            <>and the backup <code>{st.recovery.restoredFrom}</code> was restored. Changes made after that backup are missing.</>
+          ) : (
+            <>and no usable backup existed, so Dispatch started with empty data.</>
+          )}
+        </div>
+      )}
+      {st.problems.length > 0 && (
+        <div className="notice bad">
+          <b>{st.problems.length} damaged item{st.problems.length === 1 ? ' was' : 's were'} skipped:</b> {st.problems.map((p) => `${p.what} ${p.id}`).join(', ')}. They were left unchanged in the database; restore a backup to get them back.
+        </div>
+      )}
+      <div className="setting">
+        <div>
+          <div className="setting-title">Data folder</div>
+          <div className="hint mono">{st.dir}</div>
+          <div className="hint">
+            Database {fmtSize(st.databaseBytes)} · schema v{st.schemaVersion} · secrets: {st.encryption}
+          </div>
+        </div>
+      </div>
+      <div className="setting">
+        <div>
+          <div className="setting-title">Backups</div>
+          <div className="hint">A backup is made automatically once a day (5 kept), before every upgrade and before a restore.</div>
+        </div>
+        <button
+          className="btn btn-sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const r = await api.backupNow();
+              toast('Backup created: ' + r.file, 'success');
+              load();
+            } catch (e) {
+              toast(e.message, 'error');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Back up now
+        </button>
+      </div>
+      <table className="data-table backups-table">
+        <tbody>
+          {st.backups.length === 0 && (
+            <tr>
+              <td className="hint">No backups yet.</td>
+            </tr>
+          )}
+          {st.backups.map((b) => (
+            <tr key={b.file}>
+              <td>{new Date(b.ts).toLocaleString()}</td>
+              <td className="hint">{{ automatic: 'daily', manual: 'manual', 'before-restore': 'before restore' }[b.kind] || (b.kind.startsWith('pre-v') ? 'before upgrade' : b.kind)}</td>
+              <td className="hint">{fmtSize(b.size)}</td>
+              <td className="right">
+                <button className="btn btn-sm btn-secondary" onClick={() => restore(b)}>
+                  Restore
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {st.legacy.map((l) => (
+        <div key={l.name} className="setting">
+          <div>
+            <div className="setting-title">Old data from Dispatch 1</div>
+            <div className="hint">
+              <code>{l.name}</code> holds the data imported on {new Date(l.ts).toLocaleDateString()}, <b>including secrets in plain text</b>. It is no longer used.
+            </div>
+          </div>
+          <button
+            className="btn btn-sm btn-danger-ghost"
+            onClick={() =>
+              useStore.getState().openModal({
+                type: 'confirm',
+                title: 'Delete old data',
+                message: `Permanently delete the folder ${l.name}? Everything in it was already imported. This cannot be undone.`,
+                danger: true,
+                onConfirm: async () => {
+                  await api.deleteLegacy(l.name);
+                  toast('Old data deleted', 'success');
+                  load();
+                },
+              })
+            }
+          >
+            Delete
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function DataTab() {
   const wid = useStore((s) => s.wid);
   const [withSecrets, setWithSecrets] = useState(false);
   return (
     <>
       <p className="hint">Everything is stored on this computer in an SQLite database in the data folder, with secrets encrypted. Nothing is sent to a cloud service.</p>
+      <StorageSection />
       <div className="setting">
         <div>
           <div className="setting-title">Export workspace backup</div>
