@@ -189,6 +189,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
         { label: 'Edit', onClick: () => s.openItem(c, node.id) },
         { label: 'Rename', onClick: () => setRenaming(node.id), hint: 'F2' },
         { label: 'Duplicate', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
+        { label: 'Move…', onClick: () => s.openModal({ type: 'move', collectionId: c, itemId: node.id }) },
         { divider: true },
         { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete folder', message: `Delete folder "${node.name}" and everything in it?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
       ];
@@ -196,6 +197,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
       { label: 'Open in tab', onClick: () => s.openItem(c, node.id) },
       { label: 'Rename', onClick: () => setRenaming(node.id), hint: 'F2' },
       { label: 'Duplicate', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
+      { label: 'Move…', onClick: () => s.openModal({ type: 'move', collectionId: c, itemId: node.id }) },
       { divider: true },
       { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete request', message: `Delete "${node.name}"?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
     ];
@@ -365,7 +367,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
               e.preventDefault();
               openMenu({ x: e.clientX, y: e.clientY }, [
                 { label: 'Open', onClick: () => s.openExample(col.id, node.id, ex.id) },
-                { label: 'Delete', danger: true, onClick: () => s.deleteExample(col.id, node.id, ex.id) },
+                { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete example', message: `Delete example "${ex.name}"?`, danger: true, onConfirm: () => s.deleteExample(col.id, node.id, ex.id) }) },
               ]);
             }}
           >

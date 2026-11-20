@@ -16,6 +16,9 @@ async function call(method, url, body) {
 }
 
 export const api = {
+  runs: (wid, collectionId) => call('GET', `/api/ws/${wid}/runs?collectionId=${encodeURIComponent(collectionId)}`),
+  getRun: (wid, id) => call('GET', `/api/ws/${wid}/runs/${id}`),
+  clearRuns: (wid, collectionId) => call('DELETE', `/api/ws/${wid}/runs?collectionId=${encodeURIComponent(collectionId)}`),
   workspaces: () => call('GET', '/api/workspaces'),
   createWorkspace: (name) => call('POST', '/api/workspaces', { name }),
   renameWorkspace: (id, name) => call('PATCH', `/api/workspaces/${id}`, { name }),

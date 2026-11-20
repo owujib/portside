@@ -15,7 +15,7 @@ const rm = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, r
 test('fresh store migrates to the latest schema and seeds a workspace', () => {
   const dir = tmp();
   const s = new Store(dir, { key });
-  assert.equal(s.schemaVersion, 1);
+  assert.equal(s.schemaVersion, 2);
   const [w] = s.listWorkspaces();
   assert.equal(w.name, 'My Workspace');
   assert.equal(s.list(w.id, 'environments')[0].name, 'Local');
@@ -137,5 +137,28 @@ test('secret key file is created once and reused', () => {
   assert.ok(!rec.key.includes(k1.toString('base64')) || rec.protection === 'file');
   const c = new Cipher(k1);
   assert.deepEqual(mapSecrets(mapSecrets({ auth: { type: 'bearer', token: 't' } }, (v) => c.encrypt(v)), (v) => c.decrypt(v)), { auth: { type: 'bearer', token: 't' } });
+  rm(dir);
+});
+
+test('migration 2 upgrades an existing v1 database and run history is capped per collection', () => {
+  const dir = tmp();
+  const s = new Store(dir, { key });
+  const wid = s.listWorkspaces()[0].id;
+  // simulate a database created by the first schema
+  s.db.exec("DROP TABLE runs; UPDATE meta SET value = '1' WHERE key = 'schema_version'");
+  s.close();
+  const s2 = new Store(dir, { key });
+  assert.equal(s2.schemaVersion, 2);
+  for (let i = 0; i < 55; i++) s2.addRun(wid, 'c1', { startedAt: i, requests: 1, results: [{ name: 'r' }] });
+  s2.addRun(wid, 'c2', { startedAt: 1, results: [] });
+  const runs = s2.runs(wid, 'c1');
+  assert.equal(runs.length, 50);
+  assert.equal(runs[0].startedAt, 54);
+  assert.equal(runs[0].resultCount, 1);
+  assert.equal(s2.run(wid, runs[0].id).results[0].name, 'r');
+  s2.deleteRuns(wid, 'c1');
+  assert.equal(s2.runs(wid, 'c1').length, 0);
+  assert.equal(s2.runs(wid, 'c2').length, 1);
+  s2.close();
   rm(dir);
 });

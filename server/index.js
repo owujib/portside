@@ -247,11 +247,28 @@ app.post('/api/ws/:wid/run', wrap(async (req, res) => {
     if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
   };
   try {
-    await runCollection({ store, wid: req.params.wid, ...req.body }, emit, ac.signal);
+    const summary = await runCollection({ store, wid: req.params.wid, ...req.body }, emit, ac.signal);
+    if (summary && req.body.collectionId && req.body.saveRun !== false) {
+      // keep the run for the collection's Runs tab (without response bodies)
+      const results = summary.results.map(({ response, console: _c, ...r }) => ({ ...r, status: response?.status ?? r.status ?? null }));
+      const saved = store.addRun(req.params.wid, req.body.collectionId, { ...summary, folderId: req.body.folderId || null, results });
+      emit({ type: 'saved', runId: saved.id });
+    }
   } catch (e) {
     emit({ type: 'error', message: e.message });
   }
   res.end();
+}));
+
+app.get('/api/ws/:wid/runs', wrap((req, res) => res.json(store.runs(req.params.wid, String(req.query.collectionId || '')))));
+app.get('/api/ws/:wid/runs/:id', wrap((req, res) => {
+  const r = store.run(req.params.wid, req.params.id);
+  if (!r) return res.status(404).json({ error: 'Run not found' });
+  res.json(r);
+}));
+app.delete('/api/ws/:wid/runs', wrap((req, res) => {
+  store.deleteRuns(req.params.wid, String(req.query.collectionId || ''), req.query.id);
+  res.json({ ok: true });
 }));
 
 // ---------------- monitors ----------------

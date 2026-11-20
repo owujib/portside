@@ -1,7 +1,7 @@
 import React from 'react';
 import { findPath, flattenRequests } from '@shared/model.js';
 import { useStore, isDirty } from '../store.js';
-import { downloadUrl } from '../api.js';
+import { downloadUrl, api } from '../api.js';
 import { VarContext } from './VarInput.jsx';
 import VarInput from './VarInput.jsx';
 import KeyValueEditor from './KeyValueEditor.jsx';
@@ -79,6 +79,7 @@ export function CollectionEditor({ tab }) {
             { id: 'auth', label: 'Authorization', dot: d.auth && !['inherit', 'noauth'].includes(d.auth.type) },
             { id: 'scripts', label: 'Scripts', dot: !!(d.scripts?.pre || d.scripts?.test) },
             isCol && { id: 'variables', label: 'Variables', badge: d.variables?.length || null },
+            isCol && { id: 'runs', label: 'Runs' },
           ]}
         />
         <div className="entity-body">
@@ -112,6 +113,7 @@ export function CollectionEditor({ tab }) {
               <ScriptEditor key={ui.scriptTab || 'pre'} kind={ui.scriptTab || 'pre'} value={d.scripts?.[ui.scriptTab || 'pre'] || ''} onChange={(v) => update((x) => void (x.scripts = { ...x.scripts, [ui.scriptTab || 'pre']: v }))} />
             </div>
           )}
+          {t === 'runs' && <RunsTab collectionId={tab.collectionId} />}
           {t === 'variables' && (
             <>
               <p className="hint">Collection variables are available to every request in this collection. Reference them as {'{{name}}'}.</p>
@@ -393,6 +395,105 @@ export function MonitorEditor({ tab }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+// ---------------- collection run history (Postman's "Runs" tab) ----------------
+function RunsTab({ collectionId }) {
+  const wid = useStore((s) => s.wid);
+  const openRunner = useStore((s) => s.openRunner);
+  const [runs, setRuns] = React.useState(null);
+  const [open, setOpen] = React.useState(null); // { id, results }
+  const load = React.useCallback(() => api.runs(wid, collectionId).then(setRuns).catch(() => setRuns([])), [wid, collectionId]);
+  React.useEffect(() => {
+    load();
+  }, [load]);
+  if (!runs) return <div className="hint pad">Loading runs…</div>;
+  if (!runs.length)
+    return (
+      <div className="runs-empty">
+        <div className="err-title">No runs yet</div>
+        <p className="hint">Runs of this collection or its folders appear here with their test results.</p>
+        <button className="btn btn-sm btn-primary" onClick={() => openRunner(collectionId, null)}>
+          Run collection
+        </button>
+      </div>
+    );
+  const toggle = async (r) => {
+    if (open?.id === r.id) return setOpen(null);
+    const full = await api.getRun(wid, r.id);
+    setOpen({ id: r.id, results: full.results || [] });
+  };
+  return (
+    <div className="runs">
+      <div className="row gap">
+        <span className="hint">{runs.length} recent run{runs.length === 1 ? '' : 's'} (last 50 kept)</span>
+        <div className="spacer" />
+        <button className="btn btn-sm btn-ghost" onClick={load}>
+          Refresh
+        </button>
+        <button className="btn btn-sm btn-danger-ghost" onClick={() => api.clearRuns(wid, collectionId).then(load)}>
+          Clear history
+        </button>
+      </div>
+      <table className="data-table runs-table">
+        <thead>
+          <tr>
+            <th>Started</th>
+            <th>Source</th>
+            <th>Environment</th>
+            <th>Iterations</th>
+            <th>Duration</th>
+            <th>Requests</th>
+            <th>Tests</th>
+            <th>Avg. response</th>
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map((r) => (
+            <React.Fragment key={r.id}>
+              <tr className={`clickable ${open?.id === r.id ? 'active' : ''}`} onClick={() => toggle(r)}>
+                <td>{new Date(r.startedAt).toLocaleString()}</td>
+                <td>{r.folder ? `Folder: ${r.folder}` : 'Collection'}</td>
+                <td>{r.environment || <span className="dim">No environment</span>}</td>
+                <td>{r.iterations}</td>
+                <td>{fmtMs(r.duration)}</td>
+                <td>
+                  {r.requests}
+                  {r.failedRequests ? <span className="bad"> ({r.failedRequests} failed)</span> : null}
+                </td>
+                <td>
+                  <span className="good">{r.tests?.passed || 0} passed</span>
+                  {r.tests?.failed ? <span className="bad"> · {r.tests.failed} failed</span> : null}
+                  {r.aborted && <span className="dim"> · stopped</span>}
+                </td>
+                <td>{fmtMs(r.avgResponseTime)}</td>
+              </tr>
+              {open?.id === r.id && (
+                <tr className="run-detail">
+                  <td colSpan={8}>
+                    {open.results.map((x, i) => (
+                      <div key={i} className="run-result">
+                        <MethodBadge method={x.method || 'GET'} />
+                        <span className="run-name">{x.name}</span>
+                        <span className={statusClass(x.status)}>{x.status ?? (x.error ? 'Error' : '')}</span>
+                        <span className="dim">{fmtMs(x.time)}</span>
+                        {(x.tests || []).map((tt, j) => (
+                          <span key={j} className={tt.skipped ? 'dim' : tt.passed ? 'good' : 'bad'} title={tt.error || ''}>
+                            {tt.skipped ? '○' : tt.passed ? '✓' : '✗'} {tt.name}
+                          </span>
+                        ))}
+                        {x.error && <span className="bad">{typeof x.error === 'string' ? x.error : x.error.message}</span>}
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              )}
+            </React.Fragment>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

@@ -17,6 +17,7 @@ export const DATA_DIR = path.resolve(process.env.DISPATCH_DATA || 'data');
 export const KINDS = ['collections', 'environments', 'mocks', 'monitors'];
 const HISTORY_CAP = 1000;
 const RESPONSE_CAP = 10;
+const RUNS_CAP = 50;
 const BACKUPS_KEPT = 5;
 
 const defaultSettings = () => ({
@@ -50,6 +51,9 @@ const MIGRATIONS = [
    CREATE TABLE files (id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, content_type TEXT NOT NULL, created INTEGER NOT NULL);
    CREATE TABLE changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, wid TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, op TEXT NOT NULL, rev INTEGER NOT NULL, ts INTEGER NOT NULL);
    CREATE INDEX changes_wid ON changes (wid, seq);`,
+  // 2: collection run history (Runs tab)
+  `CREATE TABLE runs (id TEXT PRIMARY KEY, wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, collection_id TEXT NOT NULL, ts INTEGER NOT NULL, data TEXT NOT NULL);
+   CREATE INDEX runs_col ON runs (wid, collection_id, ts DESC);`,
 ];
 
 export class Store {
@@ -359,6 +363,33 @@ export class Store {
   }
   clearResponses(wid, reqId) {
     if (this.validReqId(reqId)) this.db.prepare('DELETE FROM responses WHERE wid = ? AND req_id = ?').run(wid, reqId);
+  }
+
+  // ---- collection runs ----
+  addRun(wid, collectionId, summary) {
+    const id = uid();
+    const run = { id, collectionId, ...summary };
+    this.tx(() => {
+      this.db.prepare('INSERT INTO runs (id, wid, collection_id, ts, data) VALUES (?, ?, ?, ?, ?)').run(id, wid, collectionId, summary.startedAt ?? Date.now(), this.enc(run));
+      this.db
+        .prepare('DELETE FROM runs WHERE wid = ? AND collection_id = ? AND id NOT IN (SELECT id FROM runs WHERE wid = ? AND collection_id = ? ORDER BY ts DESC LIMIT ?)')
+        .run(wid, collectionId, wid, collectionId, RUNS_CAP);
+    });
+    return run;
+  }
+  runs(wid, collectionId) {
+    return this.db.prepare('SELECT data FROM runs WHERE wid = ? AND collection_id = ? ORDER BY ts DESC').all(wid, collectionId).map((r) => {
+      const { results, ...rest } = this.dec(r.data);
+      return { ...rest, resultCount: results?.length || 0 };
+    });
+  }
+  run(wid, id) {
+    const r = this.db.prepare('SELECT data FROM runs WHERE wid = ? AND id = ?').get(wid, id);
+    return r ? this.dec(r.data) : null;
+  }
+  deleteRuns(wid, collectionId, id) {
+    if (id) this.db.prepare('DELETE FROM runs WHERE wid = ? AND id = ?').run(wid, id);
+    else this.db.prepare('DELETE FROM runs WHERE wid = ? AND collection_id = ?').run(wid, collectionId);
   }
 
   // ---- cookies ----

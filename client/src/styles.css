@@ -957,3 +957,16 @@ input.plain:focus { background: var(--bg-input); box-shadow: inset 0 0 0 1px var
 .req-issues li.more { padding-left: 18px; color: var(--content-color-tertiary); }
 .kv-table tr.kv-auto td.kv-fixed { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .large-body { margin: 32px auto; max-width: 520px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; color: var(--content-color-secondary); }
+/* collection Runs tab */
+.runs { display: flex; flex-direction: column; gap: var(--spacing-s); }
+.runs-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px; text-align: center; }
+.runs-table tr.clickable { cursor: pointer; }
+.runs-table tr.clickable:hover td, .runs-table tr.active td { background: var(--background-color-secondary); }
+.run-detail td { padding: 4px 12px 10px; }
+.run-result { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0; border-bottom: 1px solid var(--border-color-default); font-size: var(--text-size-m); }
+.run-name { font-weight: 500; min-width: 160px; }
+.move-list { max-height: 320px; overflow: auto; border: 1px solid var(--border-color-default); border-radius: var(--radius); padding: 4px 0; }
+.move-row { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--row-h); border: 0; background: none; color: var(--content-color-primary); cursor: pointer; text-align: left; }
+.move-row:hover:not(:disabled) { background: var(--highlight-background-color-primary); }
+.move-row.selected { background: var(--highlight-background-color-tertiary); }
+.move-row:disabled { color: var(--content-color-tertiary); cursor: default; }

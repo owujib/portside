@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { walk } from '@shared/model.js';
+import { walk, findItem } from '@shared/model.js';
 import { useStore } from '../store.js';
 import { api } from '../api.js';
 import { Modal, Select, Toggle, SubTabs, IconButton, Icon } from './ui.jsx';
@@ -10,7 +10,7 @@ export default function Modals() {
   const modal = useStore((s) => s.modal);
   const close = useStore((s) => s.closeModal);
   if (!modal) return null;
-  const C = { import: ImportModal, save: SaveModal, unsaved: UnsavedModal, confirm: ConfirmModal, prompt: PromptModal, cookies: CookiesModal, settings: SettingsModal, newEntity: NewEntityModal, workspaces: WorkspacesModal, shortcuts: ShortcutsModal, search: CommandPalette, compareResponses: CompareResponsesModal }[modal.type];
+  const C = { import: ImportModal, save: SaveModal, unsaved: UnsavedModal, confirm: ConfirmModal, prompt: PromptModal, cookies: CookiesModal, settings: SettingsModal, newEntity: NewEntityModal, workspaces: WorkspacesModal, shortcuts: ShortcutsModal, search: CommandPalette, compareResponses: CompareResponsesModal, move: MoveModal }[modal.type];
   return C ? <C modal={modal} close={close} /> : null;
 }
 
@@ -693,6 +693,87 @@ function ShortcutsModal({ close }) {
           ))}
         </tbody>
       </table>
+    </Modal>
+  );
+}
+
+// ---------------- Move request/folder (Postman's "Move" dialog) ----------------
+function MoveModal({ modal, close }) {
+  const collections = useStore((s) => s.collections);
+  const s = useStore.getState();
+  const src = collections.find((c) => c.id === modal.collectionId);
+  const node = src && findItem(src, modal.itemId);
+  const [q, setQ] = useState('');
+  const [dest, setDest] = useState(null); // { colId, parentId }
+  if (!node) return null;
+  // destinations: every collection and folder, except the item itself and its own descendants
+  const rows = [];
+  for (const c of collections) {
+    const visit = (n, depth, colId) => {
+      if (n.id === node.id) return;
+      if (n.type === 'collection' || n.type === 'folder' || n === c) rows.push({ colId, id: n === c ? null : n.id, name: n.name, depth, isCol: n === c });
+      for (const ch of n.items || []) if (ch.type === 'folder') visit(ch, depth + 1, colId);
+    };
+    visit(c, 0, c.id);
+  }
+  const t = q.trim().toLowerCase();
+  const shown = t ? rows.filter((r) => r.name.toLowerCase().includes(t)) : rows;
+  const parentId = (() => {
+    const path = [];
+    const find = (n, trail) => (n.items || []).some((ch) => (ch.id === node.id ? (path.push(...trail), true) : find(ch, [...trail, ch.id])));
+    find(src, []);
+    return path.at(-1) || null;
+  })();
+  const isCurrent = (r) => r.colId === src.id && (r.id || null) === parentId;
+  const doMove = async () => {
+    await s.moveItem(src.id, node.id, dest.colId, dest.parentId);
+    const where = rows.find((r) => r.colId === dest.colId && r.id === dest.parentId)?.name;
+    s.toast(`Moved "${node.name}" to ${where}`);
+    close();
+  };
+  return (
+    <Modal
+      title={`Move "${node.name}"`}
+      onClose={close}
+      width={480}
+      footer={
+        <>
+          <button className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={!dest} onClick={doMove}>
+            Move
+          </button>
+        </>
+      }
+    >
+      <p className="hint">Choose a collection or folder. The {node.type === 'folder' ? 'folder and everything in it' : 'request and its examples'} will move there.</p>
+      <div className="panel-search" style={{ margin: '8px 0' }}>
+        <Icon name="search" size={13} />
+        <input autoFocus placeholder="Search collections and folders" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="move-list" role="listbox">
+        {shown.map((r) => {
+          const selected = dest && dest.colId === r.colId && dest.parentId === r.id;
+          return (
+            <button
+              key={r.colId + (r.id || '')}
+              role="option"
+              aria-selected={!!selected}
+              disabled={isCurrent(r)}
+              className={`move-row ${selected ? 'selected' : ''}`}
+              style={{ paddingLeft: 8 + (t ? 0 : r.depth * 16) }}
+              onClick={() => setDest({ colId: r.colId, parentId: r.id })}
+              onDoubleClick={() => !isCurrent(r) && (setDest({ colId: r.colId, parentId: r.id }), s.moveItem(src.id, node.id, r.colId, r.id).then(close))}
+            >
+              <Icon name={r.isCol ? 'box' : 'folder'} size={14} />
+              <span>{r.name}</span>
+              {isCurrent(r) && <span className="hint small">current location</span>}
+            </button>
+          );
+        })}
+        {!shown.length && <div className="hint center">Nothing matches “{q}”.</div>}
+      </div>
     </Modal>
   );
 }
