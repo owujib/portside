@@ -1,3 +1,4 @@
+import { handleShortcut } from './shortcuts.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore, LS } from './store.js';
 import Sidebar from './components/Sidebar.jsx';
@@ -195,52 +196,7 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    const onKey = (e) => {
-      const s = useStore.getState();
-      const mod = e.ctrlKey || e.metaKey;
-      if (!mod) return;
-      const k = e.key.toLowerCase();
-      if (k === 's') {
-        e.preventDefault();
-        s.saveTab();
-      } else if (k === 'enter') {
-        e.preventDefault();
-        s.send();
-      } else if (k === 't' && !e.shiftKey) {
-        e.preventDefault();
-        s.newRequestTab('request');
-      } else if (k === 'w') {
-        e.preventDefault();
-        if (s.activeTabId) s.closeTab(s.activeTabId);
-      } else if (k === '`') {
-        e.preventDefault();
-        s.toggleConsole();
-      } else if (k === 'f' && !e.shiftKey) {
-        const el = document.activeElement;
-        const t = s.tabs.find((x) => x.id === s.activeTabId);
-        if (t?.result?.response && !el?.closest?.('.cm-editor, input, textarea')) {
-          e.preventDefault();
-          window.dispatchEvent(new Event('dispatch:find-response'));
-        }
-      } else if (k === '\\') {
-        e.preventDefault();
-        s.setSidebarCollapsed(!s.sidebarCollapsed);
-      } else if (k === 'k') {
-        e.preventDefault();
-        s.openModal({ type: 'search' });
-      } else if (k === 'o') {
-        e.preventDefault();
-        s.openModal({ type: 'import' });
-      } else if (k === ',') {
-        e.preventDefault();
-        s.openModal({ type: 'settings' });
-      } else if (k === 'tab') {
-        e.preventDefault();
-        const i = s.tabs.findIndex((t) => t.id === s.activeTabId);
-        const n = s.tabs.length;
-        if (n) s.activateTab(s.tabs[(i + (e.shiftKey ? -1 : 1) + n) % n].id);
-      }
-    };
+    const onKey = handleShortcut;
     window.addEventListener('keydown', onKey);
     // drafts live in localStorage: flush them whenever the page may go away
     const beforeUnload = () => useStore.getState().flushTabs();

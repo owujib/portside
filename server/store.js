@@ -331,6 +331,12 @@ export class Store {
         .run(wid, wid, HISTORY_CAP);
     });
   }
+  deleteHistoryIds(wid, ids) {
+    this.tx(() => {
+      const st = this.db.prepare('DELETE FROM history WHERE wid = ? AND id = ?');
+      for (const id of ids) st.run(wid, String(id));
+    });
+  }
   deleteHistory(wid, id) {
     if (id) this.db.prepare('DELETE FROM history WHERE wid = ? AND id = ?').run(wid, id);
     else this.db.prepare('DELETE FROM history WHERE wid = ?').run(wid);

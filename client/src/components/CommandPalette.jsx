@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { walk } from '@shared/model.js';
 import { useStore } from '../store.js';
 import { Icon, MethodBadge } from './ui.jsx';
+import { copyAsCurl } from '../copyRequest.js';
 
 /** Ctrl+K search across requests, folders, collections, environments, history and actions. */
 export default function CommandPalette({ close }) {
@@ -24,6 +25,20 @@ export default function CommandPalette({ close }) {
       ['Import…', () => s.openModal({ type: 'import' }), 'Ctrl+O'],
       ['Settings', () => s.openModal({ type: 'settings' }), 'Ctrl+,'],
       ['Manage cookies', () => s.openModal({ type: 'cookies' })],
+      ['Vault', () => s.openModal({ type: 'vault' })],
+      ['Keyboard shortcuts', () => s.openModal({ type: 'shortcuts' }), 'Ctrl+/'],
+      ['Reopen closed tab', () => s.reopenClosedTab(), 'Ctrl+Shift+T'],
+      ['Close all tabs', () => s.closeTabs(s.tabs.map((t) => t.id)), 'Ctrl+Shift+W'],
+      [
+        'Copy current request as cURL',
+        () => {
+          const t = s.tabs.find((x) => x.id === s.activeTabId);
+          if (t?.kind === 'request') copyAsCurl(t.draft, t.collectionId);
+          else s.toast('Open a request tab first');
+        },
+        'Ctrl+Shift+C',
+      ],
+      ['Export workspace backup', () => s.openModal({ type: 'settings', tab: 'data' })],
       ['Toggle console', () => s.toggleConsole(), 'Ctrl+`'],
       ['Toggle theme', () => s.setTheme(useStore.getState().theme === 'dark' ? 'light' : 'dark')],
     ];
@@ -37,6 +52,22 @@ export default function CommandPalette({ close }) {
       });
     for (const e of environments) out.push({ group: 'Environments', label: e.name, icon: 'layers', sub: `${e.values.length} variables`, run: () => s.openEnvironment(e.id) });
     out.push({ group: 'Environments', label: 'Globals', icon: 'globe', run: () => s.openGlobals() });
+    // variables: find where a name is defined (values are not shown; secrets stay hidden)
+    for (const e of environments) for (const v of e.values) if (v.key) out.push({ group: 'Variables', label: v.key, icon: 'layers', sub: `Environment · ${e.name}`, run: () => s.openEnvironment(e.id) });
+    for (const v of useStore.getState().globals?.values || []) if (v.key) out.push({ group: 'Variables', label: v.key, icon: 'globe', sub: 'Global', run: () => s.openGlobals() });
+    for (const c of collections)
+      for (const v of c.variables || [])
+        if (v.key)
+          out.push({
+            group: 'Variables',
+            label: v.key,
+            icon: 'box',
+            sub: `Collection · ${c.name}`,
+            run: () => {
+              s.openItem(c.id, c.id);
+              s.setTabUi(useStore.getState().activeTabId, { tab: 'variables' });
+            },
+          });
     const seen = new Set();
     for (const h of history) {
       const k = h.method + h.url;
@@ -66,7 +97,9 @@ export default function CommandPalette({ close }) {
   }, [q, items]);
 
   useEffect(() => setHi(0), [q]);
-  useEffect(() => listRef.current?.querySelector('.cp-item.hi')?.scrollIntoView({ block: 'nearest' }), [hi]);
+  useEffect(() => {
+    listRef.current?.querySelector('.cp-item.hi')?.scrollIntoView({ block: 'nearest' });
+  }, [hi]);
 
   const go = (i) => {
     if (!i) return;

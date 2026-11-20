@@ -9,6 +9,7 @@ import KeyValueEditor from './KeyValueEditor.jsx';
 import AuthEditor from './AuthEditor.jsx';
 import BodyEditor from './BodyEditor.jsx';
 import ScriptEditor from './ScriptEditor.jsx';
+import { copyAsCurl } from '../copyRequest.js';
 import ResponsePane from './ResponsePane.jsx';
 import CodePanel from './CodePanel.jsx';
 import { DescriptionEditor } from './DocsView.jsx';
@@ -211,6 +212,8 @@ export default function RequestEditor({ tab }) {
                   aria-label="More send options"
                   onClick={(e) =>
                     openMenu(e.currentTarget, [
+                      { label: 'Copy as cURL', hint: 'Ctrl+Shift+C', onClick: () => copyAsCurl(tab.draft, tab.collectionId) },
+                      { divider: true },
                       {
                         label: 'Send and Download',
                         onClick: async () => {

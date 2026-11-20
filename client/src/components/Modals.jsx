@@ -4,6 +4,7 @@ import { useStore } from '../store.js';
 import { api } from '../api.js';
 import { Modal, Select, Toggle, SubTabs, IconButton, Icon } from './ui.jsx';
 import CommandPalette from './CommandPalette.jsx';
+import { SHORTCUTS, OTHER_SHORTCUTS, keyLabel } from '../shortcuts.js';
 import { CompareResponsesModal } from './ResponseHistory.jsx';
 
 export default function Modals() {
@@ -541,12 +542,12 @@ function CookiesModal({ close }) {
   );
 }
 
-function SettingsModal({ close }) {
+function SettingsModal({ modal, close }) {
   const settings = useStore((s) => s.settings);
   const theme = useStore((s) => s.theme);
   const setTheme = useStore((s) => s.setTheme);
   const toast = useStore((s) => s.toast);
-  const [tab, setTab] = useState('general');
+  const [tab, setTab] = useState(modal?.tab || 'general');
   const [s, setS] = useState(structuredClone(settings));
   const set = (patch) => setS({ ...s, ...patch });
   const save = async () => {
@@ -730,21 +731,27 @@ function SettingsModal({ close }) {
 
 function DataTab() {
   const wid = useStore((s) => s.wid);
+  const [withSecrets, setWithSecrets] = useState(false);
   return (
     <>
-      <p className="hint">All data is stored locally on the server in the data directory (JSON files). Nothing is sent to any cloud service.</p>
+      <p className="hint">Everything is stored on this computer in an SQLite database in the data folder, with secrets encrypted. Nothing is sent to a cloud service.</p>
       <div className="setting">
         <div>
           <div className="setting-title">Export workspace backup</div>
           <div className="hint">Collections, environments and globals in one file (re-import with Import).</div>
+          <label className="check-row">
+            <input type="checkbox" checked={withSecrets} onChange={(e) => setWithSecrets(e.target.checked)} /> Include secrets: secret variables, current values, auth credentials and OAuth tokens
+          </label>
+          {withSecrets && <div className="hint warn-text">The file will contain these secrets in plain text. Keep it somewhere safe.</div>}
         </div>
-        <a className="btn btn-sm" href={`/api/ws/${wid}/export/workspace`} download>
+        <a className="btn btn-sm" href={`/api/ws/${wid}/export/workspace${withSecrets ? '?secrets=1' : ''}`} download>
           Download
         </a>
       </div>
       <div className="setting">
         <div>
           <div className="setting-title">Export globals (Postman format)</div>
+          <div className="hint">Initial values only.</div>
         </div>
         <a className="btn btn-sm" href={`/api/ws/${wid}/export/globals`} download>
           Download
@@ -810,31 +817,27 @@ function WorkspacesModal({ close }) {
 }
 
 function ShortcutsModal({ close }) {
-  const rows = [
-    ['Ctrl + K', 'Search everything'],
-    ['Ctrl + Enter', 'Send request'],
-    ['Ctrl + S', 'Save'],
-    ['Ctrl + T', 'New request tab'],
-    ['Ctrl + W', 'Close tab'],
-    ['Ctrl + Tab / Ctrl + Shift + Tab', 'Next / previous tab'],
-    ['Ctrl + `', 'Toggle console'],
-    ['Ctrl + O', 'Import'],
-    ['Ctrl + ,', 'Settings'],
-    ['Paste cURL into URL bar', 'Import cURL command'],
-    ['{{', 'Variable autocomplete'],
-  ];
+  const all = [...SHORTCUTS, ...OTHER_SHORTCUTS];
+  const groups = [...new Set(all.map((x) => x.group))];
   return (
-    <Modal title="Keyboard shortcuts" onClose={close} width={460}>
-      <table className="data-table">
-        <tbody>
-          {rows.map(([k, v]) => (
-            <tr key={k}>
-              <td className="mono">{k}</td>
-              <td>{v}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <Modal title="Keyboard shortcuts" onClose={close} width={520}>
+      {groups.map((g) => (
+        <div key={g} className="shortcut-group">
+          <div className="section-title">{g}</div>
+          <table className="data-table">
+            <tbody>
+              {all
+                .filter((x) => x.group === g)
+                .map((x) => (
+                  <tr key={x.keys + x.label}>
+                    <td className="mono shortcut-keys">{keyLabel(x.keys)}</td>
+                    <td>{x.label}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
     </Modal>
   );
 }

@@ -1,5 +1,7 @@
+import { copyAsCurl } from '../copyRequest.js';
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../store.js';
+import { findItem } from '@shared/model.js';
 import { downloadUrl } from '../api.js';
 import { Icon, IconButton, MethodBadge, InlineEdit, useMenu, Empty, statusClass, fmtMs } from './ui.jsx';
 
@@ -195,6 +197,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
       ];
     return [
       { label: 'Open in tab', onClick: () => s.openItem(c, node.id) },
+      ...(node.type === 'request' ? [{ label: 'Copy as cURL', onClick: () => copyAsCurl(node, c) }] : []),
       { label: 'Rename', onClick: () => setRenaming(node.id), hint: 'F2' },
       { label: 'Duplicate', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
       { label: 'Move…', onClick: () => s.openModal({ type: 'move', collectionId: c, itemId: node.id }) },
@@ -496,6 +499,32 @@ function HistoryPanel() {
     }
     return out;
   }, [history, q]);
+  const collections = useStore((st) => st.collections);
+  /** the saved request a history entry was sent from, if it still exists */
+  const savedFor = (h) => {
+    const col = h.collectionId && collections.find((c) => c.id === h.collectionId);
+    const node = col && h.request?.id && findItem(col, h.request.id);
+    return node ? { col, node } : null;
+  };
+  const dayMenu = (e, g) =>
+    openMenu(e.currentTarget?.getBoundingClientRect ? e.currentTarget : { x: e.clientX, y: e.clientY }, [
+      {
+        label: `Delete ${g.items.length} request${g.items.length === 1 ? '' : 's'} from ${g.label}${q ? ' (matching the search)' : ''}`,
+        danger: true,
+        onClick: () =>
+          s.openModal({
+            type: 'confirm',
+            title: 'Delete history',
+            message: `Delete ${g.items.length} history entr${g.items.length === 1 ? 'y' : 'ies'} from ${g.label}? This cannot be undone.`,
+            danger: true,
+            onConfirm: async () => {
+              const { api } = await import('../api.js');
+              await api.deleteHistoryIds(s.wid, g.items.map((h) => h.id));
+              s.refreshHistory();
+            },
+          }),
+      },
+    ]);
   const open = (h) => s.newRequestTab('request', { ...structuredClone(h.request), id: crypto.randomUUID(), name: h.request?.name && h.request.name !== 'New Request' ? h.request.name : h.url });
   return (
     <>
@@ -528,7 +557,17 @@ function HistoryPanel() {
         {groups.length === 0 && <div className="hint pad">Requests you send will appear here.</div>}
         {groups.map((g) => (
           <div key={g.label}>
-            <div className="history-day">{g.label}</div>
+            <div
+              className="history-day"
+              onContextMenu={(e) => {
+                e.preventDefault();
+                dayMenu(e, g);
+              }}
+            >
+              <span>{g.label}</span>
+              <span className="hint small">{g.items.length}</span>
+              <IconButton icon="more" title={`Actions for ${g.label}`} className="tree-more" onClick={(e) => dayMenu(e, g)} />
+            </div>
             {g.items.map((h) => (
               <div
                 key={h.id}
@@ -537,8 +576,11 @@ function HistoryPanel() {
                 title={`${h.method} ${h.url}\n${new Date(h.ts).toLocaleString()}${h.error ? '\n' + h.error : ''}`}
                 onContextMenu={(e) => {
                   e.preventDefault();
+                  const saved = savedFor(h);
                   openMenu({ x: e.clientX, y: e.clientY }, [
                     { label: 'Open in new tab', onClick: () => open(h) },
+                    ...(saved ? [{ label: `Open saved request "${saved.node.name}"`, onClick: () => s.openItem(saved.col.id, saved.node.id) }] : []),
+                    { label: 'Copy as cURL', onClick: () => copyAsCurl(h.request || { method: h.method, url: h.url, headers: [], body: { mode: 'none' } }, h.collectionId) },
                     {
                       label: 'Save to collection…',
                       onClick: () => {

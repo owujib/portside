@@ -5,15 +5,8 @@ import { dynamicVariables, VAR_RE } from '@shared/variables.js';
 
 export const VarContext = createContext({ collectionId: null });
 
-/** Variable resolver for the current context: collection vars, active environment, globals. */
-export function useVars(collectionIdOverride) {
-  const ctx = useContext(VarContext);
-  const collectionId = collectionIdOverride ?? ctx.collectionId;
-  const col = useStore((s) => s.collections.find((c) => c.id === collectionId));
-  const env = useStore((s) => s.environments.find((e) => e.id === s.activeEnvId));
-  const globals = useStore((s) => s.globals);
-  const vaultKeys = useStore((s) => s.vaultKeys);
-  return useMemo(() => {
+/** Resolver over collection vars, the active environment, globals and vault names (no React needed). */
+export function buildVars({ col, env, globals, vaultKeys = [] }) {
     const layers = [
       ['Environment', env?.values || []],
       ['Collection', col?.variables || []],
@@ -38,7 +31,27 @@ export function useVars(collectionIdOverride) {
     for (const k of vaultKeys) names.push({ name: 'vault:' + k, scope: 'Vault', value: '••••••' });
     for (const k of Object.keys(dynamicVariables)) names.push({ name: '$' + k, scope: 'Dynamic', value: '' });
     return { lookup, names, resolve: (s) => String(s ?? '').replace(VAR_RE, (m, n) => { const r = lookup(n.trim()); return r && r.scope !== 'Dynamic' && r.scope !== 'Vault' ? String(r.value) : m; }) };
-  }, [col?.variables, env?.values, globals?.values, vaultKeys]);
+}
+
+/** Same resolver from a store snapshot, for menus and commands outside components. */
+export function varsFor(state, collectionId) {
+  return buildVars({
+    col: state.collections.find((c) => c.id === collectionId),
+    env: state.environments.find((e) => e.id === state.activeEnvId),
+    globals: state.globals,
+    vaultKeys: state.vaultKeys,
+  });
+}
+
+/** Variable resolver for the current context: collection vars, active environment, globals. */
+export function useVars(collectionIdOverride) {
+  const ctx = useContext(VarContext);
+  const collectionId = collectionIdOverride ?? ctx.collectionId;
+  const col = useStore((s) => s.collections.find((c) => c.id === collectionId));
+  const env = useStore((s) => s.environments.find((e) => e.id === s.activeEnvId));
+  const globals = useStore((s) => s.globals);
+  const vaultKeys = useStore((s) => s.vaultKeys);
+  return useMemo(() => buildVars({ col, env, globals, vaultKeys }), [col?.variables, env?.values, globals?.values, vaultKeys]);
 }
 
 function Highlighted({ text, lookup }) {

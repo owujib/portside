@@ -240,6 +240,11 @@ export const useStore = create((set, get) => ({
       return;
     }
     t.ws?.close?.();
+    // remember it for "Reopen closed tab" (without the response, which can be large)
+    if (t.kind !== 'runner') {
+      const { result, loading, ws, wsLog, run, ...keep } = t;
+      set((s) => ({ closedTabs: [keep, ...s.closedTabs.filter((x) => x.id !== t.id)].slice(0, 20) }));
+    }
     set((s) => {
       const i = s.tabs.findIndex((x) => x.id === id);
       const tabs = s.tabs.filter((x) => x.id !== id);
@@ -247,6 +252,15 @@ export const useStore = create((set, get) => ({
       if (activeTabId === id) activeTabId = tabs[Math.min(i, tabs.length - 1)]?.id || null;
       return { tabs, activeTabId };
     });
+    get().persistTabs();
+  },
+  closedTabs: [],
+  reopenClosedTab() {
+    const [t, ...rest] = get().closedTabs;
+    if (!t) return false;
+    set({ closedTabs: rest });
+    if (get().tabs.some((x) => x.id === t.id)) return get().activateTab(t.id);
+    set((s) => ({ tabs: [...s.tabs, t], activeTabId: t.id }));
     get().persistTabs();
   },
   closeOtherTabs(id) {

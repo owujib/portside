@@ -59,7 +59,8 @@ export default function CodePanel({ tab, chain, onClose }) {
   const vars = useVars(tab.collectionId);
   const toast = useStore((s) => s.toast);
   const [lang, setLang] = React.useState(LS.get('codegen', 'curl'));
-  const { req, notes } = useMemo(() => prepareForCodegen(tab.draft, vars.resolve, chain), [tab.draft, vars, chain]);
+  const [resolveVars, setResolveVars] = React.useState(LS.get('codegenResolve', true));
+  const { req, notes } = useMemo(() => prepareForCodegen(tab.draft, resolveVars ? vars.resolve : (x) => String(x ?? ''), chain), [tab.draft, vars, chain, resolveVars]);
   let code;
   try {
     code = generate(lang, req);
@@ -90,6 +91,18 @@ export default function CodePanel({ tab, chain, onClose }) {
         }}
         options={generators.map((x) => ({ value: x.id, label: x.label }))}
       />
+      <label className="check-row small">
+        <input
+          type="checkbox"
+          checked={resolveVars}
+          onChange={(e) => {
+            setResolveVars(e.target.checked);
+            LS.set('codegenResolve', e.target.checked);
+          }}
+        />{' '}
+        Replace {'{{variables}}'} with their values
+      </label>
+      {resolveVars && /\{\{vault:/.test(JSON.stringify(req)) && <div className="hint">Vault secrets are never put into snippets.</div>}
       {notes.map((n) => (
         <div key={n} className="hint warn">
           {n}

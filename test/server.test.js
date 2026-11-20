@@ -386,3 +386,27 @@ test('vault: {{vault:name}} resolves only for allowed domains and is encrypted a
   assert.ok(!raw.includes('VAULT-SECRET-9'));
   await json('PUT', '/api/vault', { secrets: [] });
 });
+
+test('history: entries can be deleted in bulk', async () => {
+  for (let i = 0; i < 3; i++) await json('POST', `/api/ws/${wid}/send`, { request: req({ url: BASE + '/echo/h' + i }) });
+  const before = await json('GET', `/api/ws/${wid}/history`);
+  const ids = before.slice(0, 2).map((h) => h.id);
+  const out = await json('POST', `/api/ws/${wid}/history/delete`, { ids });
+  assert.equal(out.deleted, 2);
+  const after = await json('GET', `/api/ws/${wid}/history`);
+  assert.equal(after.length, before.length - 2);
+  assert.ok(!after.some((h) => ids.includes(h.id)));
+});
+
+test('workspace export leaves secrets out unless asked for', async () => {
+  await json('PUT', `/api/ws/${wid}/environments/env-exp`, { id: 'env-exp', name: 'Exp', values: [{ id: 's', key: 'tok', value: 'CURRENT-SECRET', initial: 'INITIAL-SECRET', type: 'secret', enabled: true }, { id: 'p', key: 'host', value: 'current.example', initial: 'shared.example', enabled: true }] });
+  await json('PUT', `/api/ws/${wid}/collections/col-exp`, { id: 'col-exp', type: 'collection', name: 'Exp', variables: [], items: [], auth: { type: 'oauth2', accessToken: 'AT-SECRET', tokens: [{ id: 't', name: 'n', accessToken: 'LIST-SECRET' }] } });
+  const plain = await (await fetch(`${BASE}/api/ws/${wid}/export/workspace`)).text();
+  for (const s of ['CURRENT-SECRET', 'INITIAL-SECRET', 'AT-SECRET', 'LIST-SECRET', 'current.example']) assert.ok(!plain.includes(s), `${s} must not be exported by default`);
+  const doc = JSON.parse(plain);
+  assert.equal(doc.includesSecrets, false);
+  assert.equal(doc.environments.find((e) => e.id === 'env-exp').values.find((v) => v.key === 'host').value, 'shared.example');
+  const full = await (await fetch(`${BASE}/api/ws/${wid}/export/workspace?secrets=1`)).text();
+  for (const s of ['CURRENT-SECRET', 'INITIAL-SECRET', 'AT-SECRET', 'LIST-SECRET']) assert.ok(full.includes(s), `${s} is included on request`);
+  assert.equal(JSON.parse(full).includesSecrets, true);
+});

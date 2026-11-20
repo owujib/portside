@@ -39,6 +39,7 @@ export const api = {
   runMonitor: (wid, id) => call('POST', `/api/ws/${wid}/monitors/${id}/run`),
   cookies: (wid) => call('GET', `/api/ws/${wid}/cookies`),
   vault: () => call('GET', '/api/vault'),
+  deleteHistoryIds: (wid, ids) => call('POST', `/api/ws/${wid}/history/delete`, { ids }),
   putVault: (secrets) => call('PUT', '/api/vault', { secrets }),
   addCookie: (wid, c) => call('POST', `/api/ws/${wid}/cookies`, c),
   deleteCookies: (wid, q = {}) => call('DELETE', `/api/ws/${wid}/cookies?` + new URLSearchParams(q)),

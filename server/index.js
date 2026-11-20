@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Store } from './store.js';
 import { findPath } from '../shared/model.js';
-import { snapshotValues, persistChanged } from '../shared/variables.js';
+import { snapshotValues, persistChanged, initialOf } from '../shared/variables.js';
+import { mapSecrets } from './secrets.js';
 import { createScopes } from './sandbox.js';
 import { executeRequest, sendSimple, applyAuthUpdate } from './executor.js';
 import { runCollection } from './runner.js';
@@ -138,6 +139,11 @@ app.get('/api/ws/:wid/history', wrap((req, res) => res.json(store.history(req.pa
 app.delete('/api/ws/:wid/history', wrap((req, res) => {
   store.deleteHistory(req.params.wid);
   res.json({ ok: true });
+}));
+app.post('/api/ws/:wid/history/delete', wrap((req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 5000) : [];
+  store.deleteHistoryIds(req.params.wid, ids);
+  res.json({ ok: true, deleted: ids.length });
 }));
 app.delete('/api/ws/:wid/history/:id', wrap((req, res) => {
   store.deleteHistory(req.params.wid, req.params.id);
@@ -361,16 +367,34 @@ app.get('/api/ws/:wid/export/globals', wrap((req, res) => {
   const ws = store.ws(req.params.wid);
   download(res, 'globals.postman_globals.json', exportPostmanEnvironment({ id: 'globals', name: 'Globals', values: ws.globals.values }, 'globals'));
 }));
+/** Backup without secrets: secret variables and auth credentials blanked, initial values only, no OAuth token lists. */
+function withoutSecrets(data) {
+  const blank = mapSecrets(structuredClone(data), () => '');
+  const vars = (list) => (list || []).map(({ initial, ...v }) => ({ ...v, value: v.type === 'secret' ? '' : initialOf({ ...v, initial }) }));
+  const dropTokens = (node) => {
+    if (node?.auth?.tokens) delete node.auth.tokens;
+    for (const c of node?.items || []) dropTokens(c);
+  };
+  for (const c of blank.collections) {
+    c.variables = vars(c.variables);
+    dropTokens(c);
+  }
+  for (const e of blank.environments) e.values = vars(e.values);
+  blank.globals = { ...blank.globals, values: vars(blank.globals?.values) };
+  return blank;
+}
 app.get('/api/ws/:wid/export/workspace', wrap((req, res) => {
   const ws = store.ws(req.params.wid);
   const meta = store.listWorkspaces().find((w) => w.id === req.params.wid);
+  // secrets are only exported when asked for explicitly (?secrets=1)
+  const withSecrets = req.query.secrets === '1';
+  const data = { collections: ws.collections, environments: ws.environments, globals: ws.globals };
   download(res, `${meta?.name || 'workspace'}.dispatch.json`, {
     dispatch: 1,
     exportedAt: new Date().toISOString(),
     name: meta?.name,
-    collections: ws.collections,
-    environments: ws.environments,
-    globals: ws.globals,
+    includesSecrets: withSecrets,
+    ...(withSecrets ? data : withoutSecrets(data)),
   });
 }));
 
