@@ -1,0 +1,200 @@
+// End-to-end tests against a real server process with a throwaway data directory.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import WebSocket, { WebSocketServer } from 'ws';
+
+const PORT = 4300 + Math.floor(Math.random() * 500);
+const BASE = `http://127.0.0.1:${PORT}`;
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-test-'));
+let proc;
+let wid;
+let wsEcho;
+let wsPort;
+
+const json = async (method, url, body) => {
+  const r = await fetch(BASE + url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  return r.json();
+};
+const req = (partial) => ({
+  id: 'r-' + Math.random(),
+  type: 'request',
+  name: 'T',
+  method: 'GET',
+  url: '',
+  params: [],
+  pathVars: [],
+  headers: [],
+  body: { mode: 'none' },
+  auth: { type: 'noauth' },
+  scripts: { pre: '', test: '' },
+  settings: {},
+  ...partial,
+});
+
+before(async () => {
+  proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DISPATCH_DATA: dataDir }, stdio: 'pipe' });
+  for (let i = 0; i < 50; i++) {
+    try {
+      if ((await fetch(BASE + '/api/health')).ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  wid = (await json('GET', '/api/workspaces'))[0].id;
+  wsEcho = new WebSocketServer({ port: 0 });
+  wsEcho.on('connection', (s, r) => {
+    s.send('hello ' + (r.headers['x-who'] || ''));
+    s.on('message', (m) => s.send('echo:' + m));
+  });
+  await new Promise((r) => wsEcho.on('listening', r));
+  wsPort = wsEcho.address().port;
+});
+
+after(() => {
+  proc?.kill();
+  wsEcho?.close();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('send: variables from environment, scripts persist env changes, cookies round trip', async () => {
+  const env = { id: 'env1', name: 'E', values: [{ key: 'base', value: BASE, enabled: true }] };
+  await json('PUT', `/api/ws/${wid}/environments/env1`, env);
+  const r1 = await json('POST', `/api/ws/${wid}/send`, {
+    environmentId: 'env1',
+    request: req({ url: '{{base}}/echo/a?set_cookie=sid=xyz', scripts: { pre: '', test: "pm.environment.set('seen', pm.response.json().path)" } }),
+  });
+  assert.equal(r1.result.response.status, 200);
+  assert.equal(r1.changed.environment.values.find((v) => v.key === 'seen').value, '/a');
+  const r2 = await json('POST', `/api/ws/${wid}/send`, { environmentId: 'env1', request: req({ url: '{{base}}/echo/b' }) });
+  const body = JSON.parse(Buffer.from(r2.result.response.bodyBase64, 'base64').toString());
+  assert.equal(body.cookies.sid, 'xyz');
+  const cookies = await json('GET', `/api/ws/${wid}/cookies`);
+  assert.ok(cookies.some((c) => c.key === 'sid'));
+});
+
+test('send: multipart with uploaded file, graphql body, digest-less basic auth', async () => {
+  const up = await (await fetch(BASE + '/api/files', { method: 'POST', headers: { 'x-filename': 'a.txt', 'content-type': 'text/plain' }, body: 'file-content' })).json();
+  const r = await json('POST', `/api/ws/${wid}/send`, {
+    request: req({
+      method: 'POST',
+      url: BASE + '/echo/up',
+      body: { mode: 'formdata', formdata: [{ key: 'f', type: 'file', fileId: up.id, enabled: true }, { key: 't', value: 'v', type: 'text', enabled: true }] },
+      auth: { type: 'basic', username: 'a', password: 'b' },
+    }),
+  });
+  const echoed = JSON.parse(Buffer.from(r.result.response.bodyBase64, 'base64').toString());
+  assert.match(echoed.headers['content-type'], /^multipart\/form-data; boundary=/);
+  assert.equal(echoed.headers.authorization, 'Basic ' + Buffer.from('a:b').toString('base64'));
+  assert.match(r.result.request.body, /f: \[file a.txt\]/);
+
+  const g = await json('POST', `/api/ws/${wid}/send`, { request: req({ method: 'POST', url: BASE + '/echo/gql', body: { mode: 'graphql', graphql: { query: '{ me }', variables: '{"a":1}' } } }) });
+  const gb = JSON.parse(Buffer.from(g.result.response.bodyBase64, 'base64').toString()).body;
+  assert.deepEqual(gb, { query: '{ me }', variables: { a: 1 } });
+});
+
+test('send: redirects are followed and recorded; unresolved variables give a clear error', async () => {
+  const srv = http.createServer((q, s) => {
+    if (q.url === '/start') s.writeHead(302, { Location: '/end' }).end();
+    else s.end('done');
+  });
+  await new Promise((r) => srv.listen(0, r));
+  const port = srv.address().port;
+  const r = await json('POST', `/api/ws/${wid}/send`, { request: req({ url: `http://127.0.0.1:${port}/start` }) });
+  assert.equal(r.result.response.status, 200);
+  assert.equal(r.result.response.redirects.length, 1);
+  srv.closeAllConnections();
+  srv.close();
+  const bad = await json('POST', `/api/ws/${wid}/send`, { request: req({ url: '{{nope}}/x' }) });
+  assert.equal(bad.result.error.code, 'UNRESOLVED_VARIABLE');
+});
+
+test('import Postman collection, run it via SSE runner, and serve examples from a mock', async () => {
+  const text = fs.readFileSync('examples/demo.postman_collection.json', 'utf8');
+  const imp = await json('POST', `/api/ws/${wid}/import`, { text });
+  const colId = imp.collections[0].id;
+  await json('PUT', `/api/ws/${wid}/environments/env2`, { id: 'env2', name: 'E2', values: [{ key: 'baseUrl', value: BASE, enabled: true }] });
+
+  const res = await fetch(`${BASE}/api/ws/${wid}/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ collectionId: colId, environmentId: 'env2', persist: false }) });
+  const events = (await res.text())
+    .split('\n\n')
+    .filter((x) => x.startsWith('data: '))
+    .map((x) => JSON.parse(x.slice(6)));
+  const done = events.find((e) => e.type === 'done').summary;
+  assert.equal(done.requests, 8);
+  assert.equal(done.tests.failed, 1, 'only the intentional failure');
+
+  await json('PUT', `/api/ws/${wid}/mocks/m1`, { id: 'm1', name: 'M', collectionId: colId, delay: 0 });
+  const mock = await fetch(`${BASE}/mock/m1/items`);
+  assert.equal(mock.status, 200);
+  assert.equal((await mock.json()).page, 2);
+  assert.equal((await fetch(`${BASE}/mock/m1/nothing-here`)).status, 404);
+
+  const exp = await json('GET', `/api/ws/${wid}/export/collection/${colId}`);
+  assert.equal(exp.info.name, 'Dispatch Demo');
+  assert.match(exp.info.schema, /v2\.1\.0/);
+});
+
+test('form-data: JSON file upload works and several files can share one key', async () => {
+  const up = async (name, type, body) => (await fetch(BASE + '/api/files', { method: 'POST', headers: { 'x-filename': name, 'content-type': type }, body })).json();
+  const a = await up('data.json', 'application/json', '{"a":1}');
+  const b = await up('broken.json', 'application/json', '{not json');
+  const c = await up('two.txt', 'text/plain', 'second');
+  assert.equal(a.size, 7);
+  assert.equal(b.size, 9, 'invalid JSON must still upload as raw bytes');
+  const srv = http.createServer((q, s2) => {
+    const chunks = [];
+    q.on('data', (d) => chunks.push(d));
+    q.on('end', () => s2.end(Buffer.concat(chunks)));
+  });
+  await new Promise((r) => srv.listen(0, r));
+  const r = await json('POST', `/api/ws/${wid}/send`, {
+    request: req({
+      method: 'POST',
+      url: `http://127.0.0.1:${srv.address().port}/`,
+      body: { mode: 'formdata', formdata: [{ key: 'docs', type: 'file', enabled: true, files: [{ fileId: a.id, fileName: 'data.json' }, { fileId: b.id, fileName: 'broken.json' }, { fileId: c.id, fileName: 'two.txt' }] }] },
+    }),
+  });
+  srv.closeAllConnections();
+  srv.close();
+  const raw = Buffer.from(r.result.response.bodyBase64, 'base64').toString();
+  assert.equal((raw.match(/name="docs"/g) || []).length, 3);
+  assert.ok(raw.includes('filename="data.json"\r\nContent-Type: application/json\r\n\r\n{"a":1}'), 'json file part');
+  assert.ok(raw.includes('filename="broken.json"\r\nContent-Type: application/json\r\n\r\n{not json'), 'invalid json file part');
+  assert.match(raw, /filename="two.txt"[\s\S]*second/);
+});
+
+test('response history is stored per request and restorable', async () => {
+  const r = req({ id: 'hist-req', url: BASE + '/echo/h?n=1' });
+  await json('POST', `/api/ws/${wid}/send`, { request: r });
+  await json('POST', `/api/ws/${wid}/send`, { request: { ...r, url: BASE + '/echo/h?n=2&status=201' } });
+  const list = await json('GET', `/api/ws/${wid}/responses/hist-req`);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].status, 201);
+  const latest = await json('GET', `/api/ws/${wid}/responses/hist-req/latest`);
+  assert.equal(JSON.parse(Buffer.from(latest.response.bodyBase64, 'base64').toString()).query.n, '2');
+  const older = await json('GET', `/api/ws/${wid}/responses/hist-req/${list[1].id}`);
+  assert.equal(older.response.status, 200);
+  await json('DELETE', `/api/ws/${wid}/responses/hist-req`);
+  assert.equal((await json('GET', `/api/ws/${wid}/responses/hist-req`)).length, 0);
+});
+
+test('websocket relay forwards headers and messages', async () => {
+  const relay = new WebSocket(`ws://127.0.0.1:${PORT}/api/ws-relay`);
+  const msgs = [];
+  await new Promise((r) => relay.on('open', r));
+  relay.on('message', (m) => msgs.push(JSON.parse(m.toString())));
+  relay.send(JSON.stringify({ type: 'connect', url: `ws://127.0.0.1:${wsPort}`, headers: [{ key: 'X-Who', value: 'tester' }] }));
+  const waitFor = async (pred) => {
+    for (let i = 0; i < 50 && !msgs.some(pred); i++) await new Promise((r) => setTimeout(r, 50));
+    return msgs.find(pred);
+  };
+  assert.ok(await waitFor((m) => m.type === 'open'));
+  assert.equal((await waitFor((m) => m.type === 'message' && m.direction === 'in')).data, 'hello tester');
+  relay.send(JSON.stringify({ type: 'send', data: 'ping' }));
+  assert.ok(await waitFor((m) => m.direction === 'in' && m.data === 'echo:ping'));
+  relay.close();
+});

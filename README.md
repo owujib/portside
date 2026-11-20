@@ -1,0 +1,169 @@
+# Dispatch
+
+A self-hosted API client in the spirit of Postman. Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account. Data is stored as JSON files under `./data`.
+
+## Quick start
+
+Needs [Node.js](https://nodejs.org) 20 or newer.
+
+**Windows:** double-click `start.cmd`. **macOS/Linux:** run `./start.sh`. Or from any terminal:
+
+```bash
+npm run launch     # installs + builds on first run, starts the server, opens http://localhost:4000
+```
+
+The first launch installs dependencies and builds the UI (about a minute); later launches start in a second and rebuild the UI only when its source changed.
+
+Manual steps, if you prefer:
+
+```bash
+npm install
+npm run build      # build the UI
+npm start          # http://localhost:4000
+```
+
+Development (hot reload for UI and server):
+
+```bash
+npm run dev        # UI on http://localhost:5173, API on :4000
+```
+
+Environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `4000` | HTTP port |
+| `HOST` | `127.0.0.1` | Bind address. Only change it if you set `DISPATCH_AUTH` too |
+| `DISPATCH_DATA` | `./data` | Where workspaces, history, cookies and uploaded files are stored |
+| `DISPATCH_AUTH` | (none) | `user:pass`. Requires HTTP basic auth for the whole UI/API (mock URLs stay open) |
+
+Try it offline: import `examples/demo.postman_collection.json`, create an environment with `baseUrl = http://localhost:4000`, and run it. It targets the built-in `/echo` endpoint.
+
+## Features
+
+**Requests**
+- HTTP methods GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, TRACE, CONNECT
+- Query params kept in sync with the URL (disabled params kept), path variables (`/users/:id`), headers with auto-generated header preview, bulk edit
+- Bodies: none, form-data (text + file uploads), x-www-form-urlencoded, raw (JSON / XML / HTML / JS / text, with beautify), binary file, GraphQL (query + variables, schema introspection)
+- Per-request settings: SSL verification, follow redirects, max redirects, strip auth on cross-host redirect, cookie jar on/off, timeout
+- Paste a cURL command into the URL bar to import it
+- Cancel in-flight requests
+
+**Authorization** (request, folder or collection level, with inheritance)
+- No auth, Basic, Bearer, API Key (header/query), JWT Bearer (HS/RS/PS/ES), Digest (automatic challenge), OAuth 1.0 (HMAC/RSA/PLAINTEXT), OAuth 2.0 (authorization code, PKCE, implicit, password, client credentials, refresh; token fetched through a popup and local callback), AWS Signature v4, Hawk
+
+**Variables**
+- Globals, collection variables, environments (with secret type), iteration data and local variables, with Postman's precedence
+- `{{var}}` highlighting (resolved / missing), autocomplete when typing `{{`, hover to see the value and scope
+- Dynamic variables: `{{$guid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}`, `{{$randomFullName}}` and ~50 more
+- Environment quick look with inline editing
+
+**Scripts** (Postman-compatible `pm` API)
+- Pre-request and post-response (test) scripts at collection, folder and request level, run in that order
+- `pm.environment / globals / collectionVariables / variables / iterationData`, `pm.request` (mutate URL, query, headers, body, method), `pm.response` (`json()`, `text()`, `headers`, `code`, `responseTime`), `pm.cookies` and `pm.cookies.jar()`
+- `pm.test`, `pm.expect` (Chai), `pm.response.to.have.status/header/body/jsonBody/jsonSchema`, `pm.response.to.be.ok/success/clientError/...`
+- `pm.sendRequest` (callback or `await`), top-level `await`, `setTimeout`
+- `pm.execution.setNextRequest` / `skipRequest`, `pm.visualizer.set` (Handlebars templates), `console.*`
+- `require('lodash' | 'crypto-js' | 'chai' | 'ajv' | 'uuid' | 'xml2js')`, `CryptoJS`, `_`, `atob/btoa`, `xml2Json`
+- Legacy `tests[...]`, `responseBody`, `postman.setEnvironmentVariable` etc.
+- Snippet sidebar
+
+**Responses**
+- Pretty (syntax-highlighted, foldable), Raw, Preview (HTML / images / PDF / media), Visualize
+- Headers, cookies, test results with filters, timeline (DNS / TCP / TLS / TTFB / download), redirects, TLS certificate info, the exact request sent
+- Status, time and size with breakdowns; save response to file; save as example
+
+**Organizing**
+- Workspaces, collections, nested folders, drag and drop (reorder or move between collections), duplicate, rename
+- Saved examples per request (editable)
+- Tabs with unsaved-change tracking (drafts survive a page reload), duplicate tab, middle-click close
+- History grouped by day, searchable, re-open or save to a collection
+- Collection and folder descriptions, request docs
+
+**Everyday use**
+- Ctrl+K search across requests, folders, collections, environments, history and actions
+- Hover any `{{variable}}` to see its value and scope, edit it in place, or add an unresolved one to the environment, collection or globals
+- Search the response body (Ctrl+F) and filter JSON with JSONPath (`$.items[*].name`, `$..id`, `$.items[?(@.price > 10)]`)
+- Response history per request (last 10, stored locally): view an older response or compare two side by side
+- The last response comes back after a reload; unsaved drafts are kept and flushed when the page closes
+- Revert unsaved changes from the tab menu or the request header
+- Generated documentation for any collection or folder; Markdown descriptions with preview
+- Tree keyboard control: arrows, Enter, Space, F2 rename, Delete, Ctrl+D duplicate
+- Collapsible sidebar (Ctrl+\); narrow windows get an overlay sidebar and stacked layout
+- Pane sizes, console height, sidebar width and open tabs are remembered
+
+**Running and automation**
+- Collection runner: entire collection or one folder, choose and order requests, iterations, delay, CSV/JSON data files, persist variables or not, stop on first failure, streamed live results, export results as JSON
+- Monitors: scheduled collection runs from the server with a run history and response-time chart
+- Mock servers: serve saved examples at `http://localhost:4000/mock/<id>/...`, matched by method and path, select with `x-mock-response-name` / `x-mock-response-code`, optional delay
+- CLI runner for CI (see below)
+
+**Other protocols**
+- WebSocket client (custom headers, subprotocols, saved messages, text/JSON/binary, message log)
+- GraphQL over HTTP with schema fetching
+
+**Import / export**
+- Import: Postman collections v2.0/v2.1, Postman environments, globals and data dumps, OpenAPI 3.x and Swagger 2.0 (JSON/YAML, from file, text or URL), Insomnia v4, HAR, cURL
+- Export: Postman collection v2.1, Postman environment/globals, full workspace backup
+- Code snippets: cURL, HTTPie, wget, PowerShell, JS fetch, Node axios, Node native, Python requests, Go, Java OkHttp, C# HttpClient, PHP cURL, Ruby, Rust reqwest, Swift
+
+**Settings**
+- Global timeout, max response size, SSL verification, redirects, default headers, history on/off
+- HTTP/HTTPS proxy with auth and bypass list
+- Custom CA certificate and per-host client certificates (PEM cert/key or PFX + passphrase)
+- Cookie manager (view, add, delete per domain)
+- Dark and light themes, resizable panes, console panel, keyboard shortcuts
+
+## CLI
+
+```bash
+# run a collection file (Postman/OpenAPI/etc.)
+npx dispatch run examples/demo.postman_collection.json --env-var baseUrl=http://localhost:4000
+
+# run a collection saved in your workspace, by name
+npx dispatch run "Dispatch Demo" -e "Local" -n 3 -d data.csv --reporter-json report.json
+```
+
+Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations`, `-d/--data <csv|json>`, `--folder <name>`, `--delay <ms>`, `--bail`, `--insecure`, `--timeout <ms>`, `--workspace <name>`, `--env-var key=value`, `--reporter-json <file>`. Exits with code 1 when any test or request fails.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+K | Search everything |
+| Ctrl+F | Search in response body |
+| Ctrl+\ | Toggle sidebar |
+| Ctrl+Enter | Send |
+| Ctrl+S | Save |
+| Ctrl+T | New request |
+| Ctrl+W | Close tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+` | Console |
+| Ctrl+O | Import |
+| Ctrl+, | Settings |
+| F2 / Delete / Ctrl+D | Rename / delete / duplicate the focused tree item |
+
+## Security notes
+
+- Scripts run in a Node `vm` context on the server. That is not a security sandbox: only run collections you trust.
+- The server binds to `127.0.0.1` by default. If you expose it on a network, set `DISPATCH_AUTH`, since anyone who can reach it can make requests from that machine.
+- Secrets are stored in plain JSON in the data directory.
+
+## Not included (yet)
+
+- Anything cloud: sync, team sharing, comments, public API network, published documentation
+- gRPC, Socket.IO, MQTT, Postman Flows, API design/spec editor, Postbot
+- NTLM, Akamai EdgeGrid and ASAP auth
+- Proxy/interceptor capture of browser traffic
+
+## Project layout
+
+```
+server/        Express API, HTTP engine, auth, pm.* sandbox, runner, mocks, monitors, WS relay
+server/convert Postman / OpenAPI / Insomnia / HAR / cURL importers and Postman exporter
+shared/        Data model, URL + variable helpers, cURL parser, code generators (used by server and UI)
+client/        React UI (Vite)
+bin/cli.js     Command-line runner
+test/          node:test unit and end-to-end tests  (npm test)
+examples/      Demo collection
+```

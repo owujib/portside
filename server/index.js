@@ -1,0 +1,399 @@
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { Store } from './store.js';
+import { findPath } from '../shared/model.js';
+import { createScopes } from './sandbox.js';
+import { executeRequest, sendSimple } from './executor.js';
+import { runCollection } from './runner.js';
+import { mockHandler } from './mock.js';
+import { MonitorScheduler } from './monitors.js';
+import { attachWsRelay } from './ws-relay.js';
+import { importAny } from './convert/index.js';
+import { exportPostmanCollection, exportPostmanEnvironment } from './convert/postman.js';
+import { fetchOAuth2Token, pkcePair } from './auth.js';
+import { uid } from '../shared/model.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT) || 4000;
+const HOST = process.env.HOST || '127.0.0.1';
+const BASIC = process.env.DISPATCH_AUTH || ''; // "user:pass" to require HTTP basic auth
+
+const store = new Store();
+const monitors = new MonitorScheduler(store);
+const app = express();
+const inflight = new Map(); // execId -> AbortController
+
+app.disable('x-powered-by');
+
+if (BASIC) {
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/mock/')) return next();
+    const h = req.headers.authorization || '';
+    if (h === 'Basic ' + Buffer.from(BASIC).toString('base64')) return next();
+    res.set('WWW-Authenticate', 'Basic realm="Dispatch"').status(401).send('Authentication required');
+  });
+}
+
+// Mock servers accept any method/body, mount before body parsers.
+app.use('/mock/:mockId', express.raw({ type: '*/*', limit: '20mb' }), mockHandler(store));
+
+// Built-in echo endpoint for trying things out offline (like postman-echo).
+// Options via query: ?status=404  ?delay=500  ?set_cookie=name=value
+app.use('/echo', express.raw({ type: '*/*', limit: '20mb' }), (req, res) => {
+  const text = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+  const ct = req.get('content-type') || '';
+  let json = null;
+  let form = null;
+  if (/json/i.test(ct)) {
+    try {
+      json = JSON.parse(text);
+    } catch {}
+  } else if (/x-www-form-urlencoded/i.test(ct)) form = Object.fromEntries(new URLSearchParams(text));
+  const out = {
+    method: req.method,
+    path: req.path,
+    url: req.originalUrl,
+    query: req.query,
+    headers: req.headers,
+    cookies: Object.fromEntries((req.get('cookie') || '').split(';').filter(Boolean).map((c) => c.trim().split('=').map(decodeURIComponent))),
+    body: json || form || (/multipart/i.test(ct) ? `[multipart ${text.length} bytes]` : text),
+  };
+  if (req.query.set_cookie) res.setHeader('Set-Cookie', `${req.query.set_cookie}; Path=/`);
+  const status = Number(req.query.status) || 200;
+  setTimeout(() => res.status(status).json(out), Math.min(30000, Number(req.query.delay) || 0));
+});
+
+// JSON bodies for the API, except uploads: /api/files takes the raw bytes of any file (including .json files)
+app.use('/api', express.json({ limit: '100mb', type: (req) => !req.url.startsWith('/files') && /json/i.test(req.headers['content-type'] || '') }));
+
+const wrap = (fn) => (req, res, next) =>
+  Promise.resolve(fn(req, res, next)).catch((e) => {
+    console.error(e);
+    if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
+  });
+
+// ---------------- workspaces ----------------
+app.get('/api/workspaces', (req, res) => res.json(store.listWorkspaces()));
+app.post('/api/workspaces', (req, res) => res.json(store.createWorkspace(req.body.name)));
+app.patch('/api/workspaces/:id', (req, res) => res.json(store.renameWorkspace(req.params.id, req.body.name)));
+app.delete('/api/workspaces/:id', wrap((req, res) => {
+  store.deleteWorkspace(req.params.id);
+  res.json({ ok: true });
+}));
+
+app.get('/api/ws/:wid/state', wrap((req, res) => {
+  const st = store.ws(req.params.wid);
+  res.json({ collections: st.collections, environments: st.environments, globals: st.globals, mocks: st.mocks, monitors: st.monitors });
+}));
+
+app.put('/api/ws/:wid/globals', wrap((req, res) => {
+  store.setGlobals(req.params.wid, req.body.values || []);
+  res.json({ ok: true });
+}));
+
+const KINDS = ['collections', 'environments', 'mocks', 'monitors'];
+app.post('/api/ws/:wid/:kind/reorder', wrap((req, res, next) => {
+  if (!KINDS.includes(req.params.kind)) return next();
+  store.reorder(req.params.wid, req.params.kind, req.body.ids || []);
+  res.json({ ok: true });
+}));
+app.put('/api/ws/:wid/:kind/:id', wrap((req, res, next) => {
+  const { wid, kind, id } = req.params;
+  if (!KINDS.includes(kind)) return next();
+  const obj = { ...req.body, id };
+  store.put(wid, kind, obj);
+  if (kind === 'monitors') monitors.schedule(wid, obj);
+  res.json(obj);
+}));
+app.delete('/api/ws/:wid/:kind/:id', wrap((req, res, next) => {
+  const { wid, kind, id } = req.params;
+  if (!KINDS.includes(kind)) return next();
+  store.remove(wid, kind, id);
+  if (kind === 'monitors') monitors.unschedule(wid, id);
+  res.json({ ok: true });
+}));
+
+// ---------------- history ----------------
+app.get('/api/ws/:wid/history', wrap((req, res) => res.json(store.history(req.params.wid))));
+app.delete('/api/ws/:wid/history', wrap((req, res) => {
+  store.deleteHistory(req.params.wid);
+  res.json({ ok: true });
+}));
+app.delete('/api/ws/:wid/history/:id', wrap((req, res) => {
+  store.deleteHistory(req.params.wid, req.params.id);
+  res.json({ ok: true });
+}));
+
+// ---------------- send a single request ----------------
+function chainFor(col, request, parentId) {
+  if (!col) return [];
+  let p = findPath(col, request.id);
+  if (p) return p.slice(0, -1);
+  if (parentId) p = findPath(col, parentId);
+  return p || [col];
+}
+
+app.post('/api/ws/:wid/send', wrap(async (req, res) => {
+  const { wid } = req.params;
+  const { request, collectionId, parentId, environmentId, execId } = req.body;
+  if (!request) return res.status(400).json({ error: 'request required' });
+  const ws = store.ws(wid);
+  const col = collectionId ? store.get(wid, 'collections', collectionId) : null;
+  const env = environmentId ? store.get(wid, 'environments', environmentId) : null;
+  const chain = chainFor(col, request, parentId);
+
+  const globals = structuredClone(ws.globals.values || []);
+  const colVars = structuredClone(col?.variables || []);
+  const envVals = structuredClone(env?.values || []);
+  const scopes = createScopes({ globals, collection: colVars, environment: envVals });
+
+  const ac = new AbortController();
+  const id = execId || uid();
+  inflight.set(id, ac);
+  let result;
+  try {
+    result = await executeRequest({ store, wid, item: request, chain, scopes, environmentName: env?.name, signal: ac.signal });
+  } finally {
+    inflight.delete(id);
+  }
+
+  // persist variable changes made by scripts
+  const changed = {};
+  if (scopes.globals.changed) {
+    store.setGlobals(wid, globals);
+    changed.globals = globals;
+  }
+  if (env && scopes.environment.changed) {
+    env.values = envVals;
+    store.put(wid, 'environments', env);
+    changed.environment = { id: env.id, values: envVals };
+  }
+  if (col && scopes.collection.changed) {
+    col.variables = colVars;
+    store.put(wid, 'collections', col);
+    changed.collectionVariables = { id: col.id, values: colVars };
+  }
+
+  const saved = store.addResponse(wid, request.id, result);
+  if (saved) result.savedId = saved.id;
+  store.addHistory(wid, {
+    id: uid(),
+    ts: Date.now(),
+    method: request.method,
+    url: request.url,
+    name: request.name,
+    status: result.response?.status ?? null,
+    time: result.response?.time ?? null,
+    error: result.error?.message || null,
+    collectionId: collectionId || null,
+    request,
+  });
+  res.json({ result, changed });
+}));
+
+const summarize = (e) => ({
+  id: e.id,
+  ts: e.ts,
+  status: e.result.response?.status ?? null,
+  statusText: e.result.response?.statusText ?? '',
+  time: e.result.response?.time ?? null,
+  size: e.result.response ? e.result.response.size.body + e.result.response.size.headers : null,
+  error: e.result.error?.message || null,
+  tests: e.result.tests?.length || 0,
+  failed: e.result.tests?.filter((t) => !t.passed).length || 0,
+});
+app.get('/api/ws/:wid/responses/:reqId', wrap((req, res) => res.json(store.responses(req.params.wid, req.params.reqId).map(summarize))));
+app.get('/api/ws/:wid/responses/:reqId/:respId', wrap((req, res) => {
+  const list = store.responses(req.params.wid, req.params.reqId);
+  const e = req.params.respId === 'latest' ? list[0] : list.find((x) => x.id === req.params.respId);
+  if (!e) return res.status(404).json({ error: 'not found' });
+  res.json({ ...e.result, savedId: e.id, savedAt: e.ts });
+}));
+app.delete('/api/ws/:wid/responses/:reqId', wrap((req, res) => {
+  store.clearResponses(req.params.wid, req.params.reqId);
+  res.json({ ok: true });
+}));
+
+app.post('/api/cancel/:execId', (req, res) => {
+  inflight.get(req.params.execId)?.abort();
+  res.json({ ok: true });
+});
+
+// ---------------- collection runner (Server-Sent Events) ----------------
+app.post('/api/ws/:wid/run', wrap(async (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  const ac = new AbortController();
+  res.on('close', () => ac.abort());
+  const emit = (ev) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+  };
+  try {
+    await runCollection({ store, wid: req.params.wid, ...req.body }, emit, ac.signal);
+  } catch (e) {
+    emit({ type: 'error', message: e.message });
+  }
+  res.end();
+}));
+
+// ---------------- monitors ----------------
+app.post('/api/ws/:wid/monitors/:id/run', wrap(async (req, res) => {
+  const run = await monitors.run(req.params.wid, req.params.id);
+  res.json({ run, monitor: store.get(req.params.wid, 'monitors', req.params.id) });
+}));
+
+// ---------------- cookies ----------------
+app.get('/api/ws/:wid/cookies', wrap((req, res) => {
+  const data = store.jar(req.params.wid).serializeSync();
+  res.json(data.cookies || []);
+}));
+app.post('/api/ws/:wid/cookies', wrap(async (req, res) => {
+  const { domain, path: p = '/', name, value = '', expires, httpOnly, secure } = req.body;
+  if (!domain || !name) return res.status(400).json({ error: 'domain and name required' });
+  const d = domain.replace(/^\./, '');
+  let str = `${name}=${value}; Domain=${d}; Path=${p}`;
+  if (expires) str += `; Expires=${new Date(expires).toUTCString()}`;
+  if (httpOnly) str += '; HttpOnly';
+  if (secure) str += '; Secure';
+  await store.jar(req.params.wid).setCookie(str, `${secure ? 'https' : 'http'}://${d}${p}`);
+  store.saveJar(req.params.wid);
+  res.json({ ok: true });
+}));
+app.delete('/api/ws/:wid/cookies', wrap(async (req, res) => {
+  const jar = store.jar(req.params.wid);
+  const { domain, path: p, name } = req.query;
+  if (!domain) await jar.removeAllCookies();
+  else if (name) await jar.store.removeCookie(domain, p || '/', name);
+  else await jar.store.removeCookies(domain, null);
+  store.saveJar(req.params.wid);
+  res.json({ ok: true });
+}));
+
+// ---------------- import / export ----------------
+app.post('/api/ws/:wid/import', wrap(async (req, res) => {
+  const { wid } = req.params;
+  let { text, filename, url } = req.body;
+  if (url) {
+    const r = await sendSimple(store, null, { method: 'GET', url, headers: [], body: null });
+    if (r.status >= 400) throw new Error(`Fetching ${url} failed with ${r.status}`);
+    text = r.body.toString('utf8');
+    filename = url.split('/').pop();
+  }
+  const out = importAny(text || '', filename);
+  for (const c of out.collections) store.put(wid, 'collections', c);
+  for (const e of out.environments) store.put(wid, 'environments', e);
+  if (out.globals) {
+    const ws = store.ws(wid);
+    const merged = [...ws.globals.values];
+    for (const g of out.globals) {
+      const i = merged.findIndex((x) => x.key === g.key);
+      if (i >= 0) merged[i] = g;
+      else merged.push(g);
+    }
+    store.setGlobals(wid, merged);
+  }
+  res.json({
+    collections: out.collections.map((c) => ({ id: c.id, name: c.name })),
+    environments: out.environments.map((e) => ({ id: e.id, name: e.name })),
+    globals: out.globals ? out.globals.length : 0,
+  });
+}));
+
+const download = (res, name, data) => {
+  res.setHeader('Content-Disposition', `attachment; filename="${name.replace(/[^\w.\- ]+/g, '_')}"`);
+  res.json(data);
+};
+app.get('/api/ws/:wid/export/collection/:id', wrap((req, res) => {
+  const c = store.get(req.params.wid, 'collections', req.params.id);
+  if (!c) return res.status(404).json({ error: 'not found' });
+  download(res, `${c.name}.postman_collection.json`, exportPostmanCollection(c));
+}));
+app.get('/api/ws/:wid/export/environment/:id', wrap((req, res) => {
+  const e = store.get(req.params.wid, 'environments', req.params.id);
+  if (!e) return res.status(404).json({ error: 'not found' });
+  download(res, `${e.name}.postman_environment.json`, exportPostmanEnvironment(e));
+}));
+app.get('/api/ws/:wid/export/globals', wrap((req, res) => {
+  const ws = store.ws(req.params.wid);
+  download(res, 'globals.postman_globals.json', exportPostmanEnvironment({ id: 'globals', name: 'Globals', values: ws.globals.values }, 'globals'));
+}));
+app.get('/api/ws/:wid/export/workspace', wrap((req, res) => {
+  const ws = store.ws(req.params.wid);
+  const meta = store.listWorkspaces().find((w) => w.id === req.params.wid);
+  download(res, `${meta?.name || 'workspace'}.dispatch.json`, {
+    dispatch: 1,
+    exportedAt: new Date().toISOString(),
+    name: meta?.name,
+    collections: ws.collections,
+    environments: ws.environments,
+    globals: ws.globals,
+  });
+}));
+
+// ---------------- files ----------------
+app.post('/api/files', express.raw({ type: '*/*', limit: '200mb' }), wrap((req, res) => {
+  const name = decodeURIComponent(req.get('x-filename') || 'file');
+  const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  res.json(store.saveFile(name, body, req.get('content-type')));
+}));
+app.get('/api/files/:id', wrap((req, res) => {
+  const f = store.readFile(req.params.id);
+  if (!f) return res.status(404).json({ error: 'not found' });
+  res.json({ id: f.id, name: f.name, size: f.size, contentType: f.contentType });
+}));
+
+// ---------------- settings ----------------
+app.get('/api/settings', (req, res) => res.json(store.settings));
+app.put('/api/settings', (req, res) => res.json(store.updateSettings(req.body)));
+
+// ---------------- OAuth 2.0 helpers ----------------
+app.get('/api/oauth2/pkce', (req, res) => res.json(pkcePair(req.query.method)));
+app.post('/api/oauth2/token', wrap(async (req, res) => {
+  try {
+    const tok = await fetchOAuth2Token(req.body, (m, u, h, b) => sendSimple(store, null, { method: m, url: u, headers: h, body: b }));
+    res.json(tok);
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+}));
+app.get('/oauth/callback', (req, res) => {
+  res.type('html').send(`<!doctype html><meta charset="utf-8"><title>Authorization complete</title>
+<body style="font-family:system-ui;padding:2rem;background:#1e1f22;color:#ddd">
+<p>Authorization complete. You can close this window.</p>
+<script>
+  const data = { search: location.search, hash: location.hash };
+  if (window.opener) { window.opener.postMessage({ type: 'dispatch-oauth', ...data }, location.origin); setTimeout(() => window.close(), 300); }
+</script></body>`);
+});
+
+app.get('/api/health', (req, res) => res.json({ ok: true, version: '0.1.0' }));
+
+// ---------------- UI ----------------
+const dist = path.resolve(__dirname, '../client/dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+    res.sendFile(path.join(dist, 'index.html'));
+  });
+} else {
+  app.get('/', (req, res) => res.type('text').send('UI not built. Run "npm run build" (or "npm run dev" for development on http://localhost:5173).'));
+}
+
+const server = http.createServer(app);
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`Port ${PORT} is already in use (is Dispatch already running?). Stop the other process or start with another port, e.g. PORT=4001.`);
+    process.exit(1);
+  }
+  throw e;
+});
+attachWsRelay(server, store);
+server.listen(PORT, HOST, () => {
+  monitors.start();
+  console.log(`Dispatch running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}  (data: ${store.dir})`);
+  if (!['127.0.0.1', 'localhost', '::1'].includes(HOST) && !BASIC)
+    console.warn('WARNING: listening on a non-loopback address without DISPATCH_AUTH. Anyone who can reach this port can send requests and run scripts as this machine.');
+});

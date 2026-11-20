@@ -1,0 +1,313 @@
+{
+  "info": {
+    "name": "Dispatch Demo",
+    "description": "Runs against Dispatch's built-in /echo endpoint, so it works offline. Shows variables, scripts, tests, auth inheritance, path variables and chained requests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "exec": [
+          "pm.request.headers.upsert({ key: 'X-Request-Id', value: pm.variables.replaceIn('{{$guid}}') });"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "exec": [
+          "pm.test('responds in under 2s', () => pm.expect(pm.response.responseTime).to.be.below(2000));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Basics",
+      "item": [
+        {
+          "name": "Get with query params",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('echoes the query', () => {",
+                  "  pm.expect(body.query.page).to.eql('2');",
+                  "  pm.expect(body.query.sort).to.eql('name');",
+                  "});",
+                  "pm.test('sends collection-level header', () => pm.expect(body.headers).to.have.property('x-request-id'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/echo/items?page=2&sort=name"
+            }
+          },
+          "response": [
+            {
+              "name": "Items page",
+              "code": 200,
+              "status": "OK",
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"items\": [{ \"id\": 1, \"name\": \"Apple\" }, { \"id\": 2, \"name\": \"Banana\" }],\n  \"page\": 2\n}",
+              "originalRequest": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{baseUrl}}/items"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create user (JSON body)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.variables.set('email', pm.variables.replaceIn('{{$randomEmail}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('body round-trips', () => pm.response.to.have.jsonBody('body.email', pm.variables.get('email')));",
+                  "pm.test('matches schema', () => pm.response.to.have.jsonSchema({ type: 'object', required: ['method', 'body'] }));",
+                  "pm.collectionVariables.set('lastEmail', pm.response.json().body.email);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{$randomFullName}}\",\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/echo/users?status=201"
+            }
+          }
+        },
+        {
+          "name": "Get user by id (path variable)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('path variable substituted', () => pm.expect(pm.response.json().path).to.eql('/users/42'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/echo/users/:id",
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "42"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Form (urlencoded)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('form parsed', () => pm.expect(pm.response.json().body).to.eql({ a: '1', b: 'two words' }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "a",
+                  "value": "1"
+                },
+                {
+                  "key": "b",
+                  "value": "two words"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/echo/form"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{token}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "Login (stores token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const auth = pm.response.json().headers.authorization;",
+                  "pm.test('basic auth header sent', () => pm.expect(auth).to.eql('Basic ' + btoa('demo:s3cret')));",
+                  "pm.collectionVariables.set('token', 'tok_' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/echo/login?set_cookie=session=abc123"
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "demo"
+                },
+                {
+                  "key": "password",
+                  "value": "s3cret"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Me (inherits bearer from folder)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const h = pm.response.json().headers;",
+                  "pm.test('bearer token inherited', () => pm.expect(h.authorization).to.eql('Bearer ' + pm.collectionVariables.get('token')));",
+                  "pm.test('cookie from previous response sent', () => pm.expect(pm.response.json().cookies.session).to.eql('abc123'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/echo/me"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Scripting",
+      "item": [
+        {
+          "name": "pm.sendRequest + visualizer",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const res = await pm.sendRequest(pm.variables.get('baseUrl') + '/echo/pre?from=script');",
+                  "pm.variables.set('fromPre', res.json().query.from);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('value from pre-request sendRequest', () => pm.expect(pm.response.json().query.v).to.eql('script'));",
+                  "const tpl = `<table border=1 cellpadding=4><tr><th>Header</th><th>Value</th></tr>{{#each rows}}<tr><td>{{k}}</td><td>{{v}}</td></tr>{{/each}}</table>`;",
+                  "pm.visualizer.set(tpl, { rows: Object.entries(pm.response.json().headers).map(([k, v]) => ({ k, v })) });",
+                  "console.log('Visualizer set with', Object.keys(pm.response.json().headers).length, 'rows');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/echo/visual?v={{fromPre}}"
+            }
+          }
+        },
+        {
+          "name": "Expected failure (shows red)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('this one fails on purpose', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/echo/thing?status=404"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,398 @@
+import React from 'react';
+import { findPath, flattenRequests } from '@shared/model.js';
+import { useStore, isDirty } from '../store.js';
+import { downloadUrl } from '../api.js';
+import { VarContext } from './VarInput.jsx';
+import VarInput from './VarInput.jsx';
+import KeyValueEditor from './KeyValueEditor.jsx';
+import AuthEditor from './AuthEditor.jsx';
+import ScriptEditor from './ScriptEditor.jsx';
+import CodeEditor from './CodeEditor.jsx';
+import DocsView, { DescriptionEditor } from './DocsView.jsx';
+import { SubTabs, Select, Toggle, MethodBadge, InlineEdit, fmtMs, statusClass } from './ui.jsx';
+
+function Header({ tab, title, onRename, actions }) {
+  const [editing, setEditing] = React.useState(false);
+  return (
+    <div className="entity-head">
+      {editing ? (
+        <InlineEdit
+          value={title}
+          autoFocus
+          onSave={(v) => {
+            setEditing(false);
+            onRename(v);
+          }}
+        />
+      ) : (
+        <h2 onDoubleClick={() => setEditing(true)} title="Double-click to rename">
+          {title}
+        </h2>
+      )}
+      {isDirty(tab) && <span className="dirty-dot" />}
+      <div className="spacer" />
+      {actions}
+    </div>
+  );
+}
+
+// ---------------- collection & folder ----------------
+export function CollectionEditor({ tab }) {
+  const updateDraft = useStore((s) => s.updateDraft);
+  const setTabUi = useStore((s) => s.setTabUi);
+  const saveTab = useStore((s) => s.saveTab);
+  const openRunner = useStore((s) => s.openRunner);
+  const col = useStore((s) => s.collections.find((c) => c.id === tab.collectionId));
+  const d = tab.draft;
+  const isCol = tab.kind === 'collection';
+  const ui = tab.ui || {};
+  const t = ui.tab || 'overview';
+  const update = (fn) => updateDraft(tab.id, fn);
+  const chain = React.useMemo(() => (col && !isCol ? (findPath(col, tab.refId) || []).slice(0, -1) : []), [col, tab.refId, isCol]);
+  const node = col && (isCol ? col : findPath(col, tab.refId)?.at(-1));
+  const count = node ? flattenRequests(node).length : 0;
+
+  return (
+    <VarContext.Provider value={{ collectionId: tab.collectionId }}>
+      <div className="entity-editor">
+        <Header
+          tab={tab}
+          title={d.name}
+          onRename={(v) => update((x) => void (x.name = v))}
+          actions={
+            <>
+              <button className="btn btn-sm" onClick={() => openRunner(tab.collectionId, isCol ? null : tab.refId)}>
+                Run
+              </button>
+              <button className="btn btn-sm" onClick={() => saveTab(tab.id)}>
+                Save
+              </button>
+            </>
+          }
+        />
+        <SubTabs
+          value={t}
+          onChange={(v) => setTabUi(tab.id, { tab: v })}
+          tabs={[
+            { id: 'overview', label: 'Overview' },
+            { id: 'docs', label: 'Documentation' },
+            { id: 'auth', label: 'Authorization', dot: d.auth && !['inherit', 'noauth'].includes(d.auth.type) },
+            { id: 'scripts', label: 'Scripts', dot: !!(d.scripts?.pre || d.scripts?.test) },
+            isCol && { id: 'variables', label: 'Variables', badge: d.variables?.length || null },
+          ]}
+        />
+        <div className="entity-body">
+          {t === 'overview' && (
+            <div className="overview">
+              <div className="hint">
+                {isCol ? 'Collection' : 'Folder'} · {count} request{count === 1 ? '' : 's'}
+              </div>
+              <DescriptionEditor value={d.description} placeholder={`Add a description for this ${isCol ? 'collection' : 'folder'}… (Markdown)`} onChange={(v) => update((x) => void (x.description = v))} />
+            </div>
+          )}
+          {t === 'docs' && <DocsView collectionId={tab.collectionId} nodeId={tab.refId} />}
+          {t === 'auth' && (
+            <>
+              <p className="hint">This authorization method is used for every request in this {isCol ? 'collection' : 'folder'} that is set to inherit.</p>
+              <AuthEditor auth={d.auth || { type: isCol ? 'noauth' : 'inherit' }} chain={chain} allowInherit={!isCol} onChange={(a) => update((x) => void (x.auth = a))} />
+            </>
+          )}
+          {t === 'scripts' && (
+            <div className="scripts-tab">
+              <SubTabs
+                className="small"
+                value={ui.scriptTab || 'pre'}
+                onChange={(v) => setTabUi(tab.id, { scriptTab: v })}
+                tabs={[
+                  { id: 'pre', label: 'Pre-request', dot: !!d.scripts?.pre },
+                  { id: 'test', label: 'Post-response', dot: !!d.scripts?.test },
+                ]}
+              />
+              <p className="hint">Runs for every request in this {isCol ? 'collection' : 'folder'} (before the request-level script).</p>
+              <ScriptEditor key={ui.scriptTab || 'pre'} kind={ui.scriptTab || 'pre'} value={d.scripts?.[ui.scriptTab || 'pre'] || ''} onChange={(v) => update((x) => void (x.scripts = { ...x.scripts, [ui.scriptTab || 'pre']: v }))} />
+            </div>
+          )}
+          {t === 'variables' && (
+            <>
+              <p className="hint">Collection variables are available to every request in this collection. Reference them as {'{{name}}'}.</p>
+              <KeyValueEditor rows={d.variables} onChange={(rows) => update((x) => void (x.variables = rows))} keyPlaceholder="Variable" valuePlaceholder="Value" />
+            </>
+          )}
+        </div>
+      </div>
+    </VarContext.Provider>
+  );
+}
+
+// ---------------- environment & globals ----------------
+export function EnvironmentEditor({ tab }) {
+  const updateDraft = useStore((s) => s.updateDraft);
+  const saveTab = useStore((s) => s.saveTab);
+  const wid = useStore((s) => s.wid);
+  const activeEnvId = useStore((s) => s.activeEnvId);
+  const setActiveEnv = useStore((s) => s.setActiveEnv);
+  const isGlobals = tab.kind === 'globals';
+  const update = (fn) => updateDraft(tab.id, fn);
+  const [q, setQ] = React.useState('');
+  const rows = tab.draft.values;
+  const filtered = q ? rows.filter((r) => r.key.toLowerCase().includes(q.toLowerCase())) : rows;
+  return (
+    <div className="entity-editor">
+      <Header
+        tab={tab}
+        title={isGlobals ? 'Globals' : tab.draft.name}
+        onRename={(v) => !isGlobals && update((x) => void (x.name = v))}
+        actions={
+          <>
+            {!isGlobals && (
+              <button className="btn btn-sm" onClick={() => setActiveEnv(activeEnvId === tab.refId ? null : tab.refId)}>
+                {activeEnvId === tab.refId ? 'Active ✓' : 'Set active'}
+              </button>
+            )}
+            <button className="btn btn-sm" onClick={() => downloadUrl(isGlobals ? `/api/ws/${wid}/export/globals` : `/api/ws/${wid}/export/environment/${tab.refId}`)}>
+              Export
+            </button>
+            <button className="btn btn-sm btn-primary" onClick={() => saveTab(tab.id)}>
+              Save
+            </button>
+          </>
+        }
+      />
+      <div className="entity-body">
+        <div className="row gap">
+          <p className="hint">{isGlobals ? 'Global variables are available across all collections and environments in this workspace.' : 'Variables in the active environment override collection and global variables.'}</p>
+          <div className="spacer" />
+          <input className="input small" placeholder="Filter variables" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <KeyValueEditor
+          rows={filtered}
+          secrets
+          noDescription
+          keyPlaceholder="Variable"
+          valuePlaceholder="Value"
+          onChange={(next) =>
+            update((x) => {
+              if (!q) x.values = next;
+              else {
+                const ids = new Set(filtered.map((r) => r.id));
+                x.values = [...x.values.filter((r) => !ids.has(r.id)), ...next];
+              }
+            })
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
+// ---------------- examples ----------------
+export function ExampleEditor({ tab }) {
+  const updateDraft = useStore((s) => s.updateDraft);
+  const saveTab = useStore((s) => s.saveTab);
+  const setTabUi = useStore((s) => s.setTabUi);
+  const update = (fn) => updateDraft(tab.id, fn);
+  const d = tab.draft;
+  const ui = tab.ui || {};
+  return (
+    <div className="entity-editor">
+      <Header tab={tab} title={d.name} onRename={(v) => update((x) => void (x.name = v))} actions={<button className="btn btn-sm btn-primary" onClick={() => saveTab(tab.id)}>Save</button>} />
+      <div className="entity-body">
+        <p className="hint">Examples are used by mock servers and exported with the collection.</p>
+        {d.request && (
+          <div className="row gap">
+            <Select value={d.request.method} onChange={(v) => update((x) => void (x.request.method = v))} options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']} />
+            <input className="input grow mono" value={d.request.url} onChange={(e) => update((x) => void (x.request.url = e.target.value))} placeholder="Request URL this example matches" />
+          </div>
+        )}
+        <div className="row gap">
+          <label className="form-col">
+            <span className="label">Status code</span>
+            <input className="input num" type="number" value={d.code} onChange={(e) => update((x) => void (x.code = Number(e.target.value)))} />
+          </label>
+          <label className="form-col grow">
+            <span className="label">Status text</span>
+            <input className="input" value={d.status || ''} onChange={(e) => update((x) => void (x.status = e.target.value))} />
+          </label>
+        </div>
+        <SubTabs value={ui.tab || 'body'} onChange={(v) => setTabUi(tab.id, { tab: v })} tabs={[{ id: 'body', label: 'Body' }, { id: 'headers', label: 'Headers', badge: d.headers?.length || null }]} />
+        <div className="example-body">
+          {(ui.tab || 'body') === 'body' ? (
+            <CodeEditor value={d.body} onChange={(v) => update((x) => void (x.body = v))} lang={d.previewLanguage === 'json' ? 'json' : d.previewLanguage === 'html' ? 'html' : d.previewLanguage === 'xml' ? 'xml' : 'text'} />
+          ) : (
+            <KeyValueEditor rows={d.headers || []} onChange={(rows) => update((x) => void (x.headers = rows))} noDescription />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- mock servers ----------------
+export function MockEditor({ tab }) {
+  const updateDraft = useStore((s) => s.updateDraft);
+  const saveTab = useStore((s) => s.saveTab);
+  const collections = useStore((s) => s.collections);
+  const toast = useStore((s) => s.toast);
+  const update = (fn) => updateDraft(tab.id, fn);
+  const d = tab.draft;
+  const url = `${location.origin}/mock/${d.id}`;
+  const col = collections.find((c) => c.id === d.collectionId);
+  const examples = [];
+  if (col)
+    for (const r of flattenRequests(col))
+      for (const ex of r.examples || []) examples.push({ r, ex });
+  return (
+    <div className="entity-editor">
+      <Header tab={tab} title={d.name} onRename={(v) => update((x) => void (x.name = v))} actions={<button className="btn btn-sm btn-primary" onClick={() => saveTab(tab.id)}>Save</button>} />
+      <div className="entity-body">
+        <label className="form-col">
+          <span className="label">Mock server URL</span>
+          <div className="row gap">
+            <code className="mock-url">{url}</code>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                navigator.clipboard.writeText(url);
+                toast('Copied');
+              }}
+            >
+              Copy
+            </button>
+          </div>
+        </label>
+        <div className="row gap">
+          <label className="form-col grow">
+            <span className="label">Collection</span>
+            <Select value={d.collectionId} onChange={(v) => update((x) => void (x.collectionId = v))} options={collections.map((c) => ({ value: c.id, label: c.name }))} />
+          </label>
+          <label className="form-col">
+            <span className="label">Response delay (ms)</span>
+            <input className="input num" type="number" min={0} value={d.delay || 0} onChange={(e) => update((x) => void (x.delay = Number(e.target.value)))} />
+          </label>
+        </div>
+        <p className="hint">
+          Requests to the mock URL are matched by method and path against saved examples in the collection. Pick a specific example with the <code>x-mock-response-name</code> or <code>x-mock-response-code</code> request headers. Path segments like <code>:id</code> or <code>{'{{id}}'}</code> match anything.
+        </p>
+        <div className="section-title">Mocked endpoints ({examples.length})</div>
+        {examples.length === 0 && <div className="hint">No examples yet. Send a request and click “Save as example” in the response.</div>}
+        <table className="data-table">
+          <tbody>
+            {examples.map(({ r, ex }) => (
+              <tr key={ex.id}>
+                <td>
+                  <MethodBadge method={ex.request?.method || r.method} />
+                </td>
+                <td className="mono">{(ex.request?.url || r.url).replace(/^\{\{[^}]+\}\}/, '').replace(/^https?:\/\/[^/]+/, '') || '/'}</td>
+                <td>{ex.name}</td>
+                <td>
+                  <span className={'status ' + statusClass(ex.code)}>{ex.code}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- monitors ----------------
+export function MonitorEditor({ tab }) {
+  const updateDraft = useStore((s) => s.updateDraft);
+  const saveTab = useStore((s) => s.saveTab);
+  const collections = useStore((s) => s.collections);
+  const environments = useStore((s) => s.environments);
+  const wid = useStore((s) => s.wid);
+  const setEntity = useStore((s) => s.setEntity);
+  const toast = useStore((s) => s.toast);
+  const update = (fn) => updateDraft(tab.id, fn);
+  const d = tab.draft;
+  const [busy, setBusy] = React.useState(false);
+  const runNow = async () => {
+    setBusy(true);
+    try {
+      const { api } = await import('../api.js');
+      const { run, monitor } = await api.runMonitor(wid, d.id);
+      if (monitor) setEntity('monitors', monitor);
+      toast(run ? (run.ok ? 'Monitor run passed' : 'Monitor run had failures') : 'Run already in progress', run?.ok ? 'success' : 'error');
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const runs = useStore((s) => s.monitors.find((m) => m.id === d.id)?.runs) || [];
+  return (
+    <div className="entity-editor">
+      <Header
+        tab={tab}
+        title={d.name}
+        onRename={(v) => update((x) => void (x.name = v))}
+        actions={
+          <>
+            <button className="btn btn-sm" onClick={runNow} disabled={busy}>
+              {busy ? 'Running…' : 'Run now'}
+            </button>
+            <button className="btn btn-sm btn-primary" onClick={() => saveTab(tab.id)}>
+              Save
+            </button>
+          </>
+        }
+      />
+      <div className="entity-body">
+        <p className="hint">Monitors run a collection on a schedule from this server process (while it is running) and keep the last 50 results.</p>
+        <div className="row gap wrap">
+          <label className="form-col grow">
+            <span className="label">Collection</span>
+            <Select value={d.collectionId} onChange={(v) => update((x) => void (x.collectionId = v))} options={collections.map((c) => ({ value: c.id, label: c.name }))} />
+          </label>
+          <label className="form-col grow">
+            <span className="label">Environment</span>
+            <Select value={d.environmentId || ''} onChange={(v) => update((x) => void (x.environmentId = v || null))} options={[{ value: '', label: 'No Environment' }, ...environments.map((e) => ({ value: e.id, label: e.name }))]} />
+          </label>
+          <label className="form-col">
+            <span className="label">Every (minutes)</span>
+            <input className="input num" type="number" min={1} value={d.intervalMinutes} onChange={(e) => update((x) => void (x.intervalMinutes = Math.max(1, Number(e.target.value))))} />
+          </label>
+        </div>
+        <Toggle checked={d.enabled} onChange={(v) => update((x) => void (x.enabled = v))} label="Enabled" />
+        <Toggle checked={!!d.persistVariables} onChange={(v) => update((x) => void (x.persistVariables = v))} label="Persist variable changes" />
+        <div className="section-title">Recent runs</div>
+        {runs.length === 0 && <div className="hint">No runs yet</div>}
+        <div className="monitor-chart">
+          {[...runs].reverse().map((r, i) => (
+            <div key={i} className={`mbar ${r.ok ? 'ok' : 'bad'}`} style={{ height: `${Math.min(100, 10 + (r.avgResponseTime / Math.max(1, ...runs.map((x) => x.avgResponseTime))) * 90)}%` }} title={`${new Date(r.ts).toLocaleString()} · ${r.passed} passed, ${r.failed} failed · avg ${fmtMs(r.avgResponseTime)}`} />
+          ))}
+        </div>
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Result</th>
+              <th>Requests</th>
+              <th>Tests</th>
+              <th>Avg response</th>
+              <th>Duration</th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((r, i) => (
+              <tr key={i} title={r.failures?.join('\n') || r.error || ''}>
+                <td>{new Date(r.ts).toLocaleString()}</td>
+                <td className={r.ok ? 'good' : 'bad'}>{r.ok ? 'Passed' : r.error ? 'Error' : 'Failed'}</td>
+                <td>
+                  {r.requests} {r.failedRequests ? `(${r.failedRequests} errors)` : ''}
+                </td>
+                <td>
+                  {r.passed}/{r.passed + r.failed}
+                </td>
+                <td>{fmtMs(r.avgResponseTime)}</td>
+                <td>{fmtMs(r.duration)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

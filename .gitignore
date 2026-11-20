@@ -1,0 +1,5 @@
+node_modules/
+client/dist/
+data/
+*.tmp
+.DS_Store

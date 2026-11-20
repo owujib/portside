@@ -1,0 +1,324 @@
+// Full request pipeline: pre-request scripts -> resolve vars -> body -> auth -> send -> test scripts.
+import crypto from 'node:crypto';
+import Handlebars from 'handlebars';
+import { uid, resolveAuth } from '../shared/model.js';
+import { interpolateDeep } from '../shared/variables.js';
+import { applyPathVars } from '../shared/url.js';
+import { sendHttp } from './http-engine.js';
+import { applyAuth, parseDigestChallenge, digestAuthorization, fetchOAuth2Token } from './auth.js';
+import { runScript } from './sandbox.js';
+
+export const USER_AGENT = 'Dispatch/0.1 (self-hosted API client)';
+
+const RAW_CT = { json: 'application/json', xml: 'application/xml', html: 'text/html', javascript: 'application/javascript', text: 'text/plain' };
+const hasHeader = (h, name) => h.some(([k]) => k.toLowerCase() === name.toLowerCase());
+
+export function tlsFor(store) {
+  const certs = store.settings.certificates || {};
+  const read = (ref) => (ref?.fileId ? store.readFile(ref.fileId)?.buffer : undefined);
+  const ca = read(certs.ca);
+  return (hostname) => {
+    const out = {};
+    if (ca) out.ca = ca;
+    const c = (certs.clients || []).find((x) => {
+      const h = String(x.host || '').replace(/^https?:\/\//, '').split(':')[0];
+      return h && (h === hostname || (h.startsWith('*.') && hostname.endsWith(h.slice(1))));
+    });
+    if (c) {
+      if (c.pfx?.fileId) out.pfx = read(c.pfx);
+      if (c.cert?.fileId) out.cert = read(c.cert);
+      if (c.key?.fileId) out.key = read(c.key);
+      if (c.passphrase) out.passphrase = c.passphrase;
+    }
+    return out;
+  };
+}
+
+export function engineOptions(store, reqSettings = {}, signal) {
+  const g = store.settings;
+  return {
+    followRedirects: reqSettings.followRedirects !== false && g.followRedirects !== false,
+    maxRedirects: reqSettings.maxRedirects ?? 10,
+    verifySSL: reqSettings.verifySSL !== false && g.verifySSL !== false,
+    timeout: Number(reqSettings.timeout) || Number(g.requestTimeout) || 0,
+    proxy: g.proxy,
+    tls: tlsFor(store),
+    maxSize: g.maxResponseSize || 50,
+    stripAuthOnRedirect: !!reqSettings.stripAuthOnRedirect,
+    signal,
+  };
+}
+
+/** Minimal send used by pm.sendRequest and OAuth token fetches. */
+export async function sendSimple(store, wid, { method, url, headers, body }, signal) {
+  const h = [...headers];
+  if (!hasHeader(h, 'user-agent')) h.push(['User-Agent', USER_AGENT]);
+  if (!hasHeader(h, 'accept')) h.push(['Accept', '*/*']);
+  if (!hasHeader(h, 'accept-encoding')) h.push(['Accept-Encoding', 'gzip, deflate, br']);
+  const res = await sendHttp({ ...engineOptions(store, {}, signal), method, url, headers: h, body, jar: wid ? store.jar(wid) : null });
+  if (wid) store.saveJar(wid);
+  return res;
+}
+
+function buildMultipart(parts) {
+  const boundary = '----DispatchFormBoundary' + crypto.randomBytes(12).toString('hex');
+  const chunks = [];
+  for (const p of parts) {
+    let head = `--${boundary}\r\nContent-Disposition: form-data; name="${p.name.replace(/"/g, '%22')}"`;
+    if (p.filename != null) head += `; filename="${p.filename.replace(/"/g, '%22')}"`;
+    head += '\r\n';
+    if (p.contentType) head += `Content-Type: ${p.contentType}\r\n`;
+    chunks.push(Buffer.from(head + '\r\n'), Buffer.isBuffer(p.data) ? p.data : Buffer.from(String(p.data)), Buffer.from('\r\n'));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return { body: Buffer.concat(chunks), contentType: `multipart/form-data; boundary=${boundary}` };
+}
+
+const formEncode = (s) => encodeURIComponent(s).replace(/%20/g, '+');
+
+function buildBody(store, body, resolve, log) {
+  const b = body || { mode: 'none' };
+  switch (b.mode) {
+    case 'raw': {
+      const text = resolve(b.raw || '');
+      return { body: Buffer.from(text), contentType: RAW_CT[b.rawLang] || 'text/plain', preview: text };
+    }
+    case 'urlencoded': {
+      const pairs = (b.urlencoded || []).filter((p) => p.enabled !== false && p.key).map((p) => [resolve(p.key), resolve(p.value ?? '')]);
+      const text = pairs.map(([k, v]) => `${formEncode(k)}=${formEncode(v)}`).join('&');
+      return { body: Buffer.from(text), contentType: 'application/x-www-form-urlencoded', preview: text, formParams: pairs };
+    }
+    case 'formdata': {
+      const parts = [];
+      for (const p of b.formdata || []) {
+        if (p.enabled === false || !p.key) continue;
+        if (p.type === 'file') {
+          const refs = p.files?.length ? p.files : [{ fileId: p.fileId, fileName: p.fileName }];
+          for (const ref of refs) {
+            const f = store.readFile(ref.fileId);
+            if (!f) {
+              log({ level: 'warn', message: `Form field "${p.key}": file "${ref.fileName || ref.fileId || '?'}" not found. Select the file again.`, ts: Date.now() });
+              continue;
+            }
+            parts.push({ name: resolve(p.key), filename: f.name, contentType: p.contentType || ref.contentType || f.contentType || 'application/octet-stream', data: f.buffer });
+          }
+        } else parts.push({ name: resolve(p.key), data: resolve(p.value ?? ''), contentType: p.contentType || undefined });
+      }
+      const mp = buildMultipart(parts);
+      return { ...mp, preview: parts.map((p) => `${p.name}: ${p.filename ? `[file ${p.filename}]` : p.data}`).join('\n') };
+    }
+    case 'binary': {
+      const f = store.readFile(b.binary?.fileId);
+      if (!f) {
+        log({ level: 'warn', message: 'Binary body: file not found. Select the file again.', ts: Date.now() });
+        return { body: null };
+      }
+      return { body: f.buffer, contentType: f.contentType || 'application/octet-stream', preview: `[binary ${f.name}, ${f.size} bytes]` };
+    }
+    case 'graphql': {
+      let variables = {};
+      const vtext = resolve(b.graphql?.variables || '').trim();
+      if (vtext) {
+        try {
+          variables = JSON.parse(vtext);
+        } catch (e) {
+          log({ level: 'warn', message: 'GraphQL variables are not valid JSON: ' + e.message, ts: Date.now() });
+        }
+      }
+      const text = JSON.stringify({ query: resolve(b.graphql?.query || ''), variables });
+      return { body: Buffer.from(text), contentType: 'application/json', preview: text };
+    }
+    default:
+      return { body: null };
+  }
+}
+
+export function parseSetCookies(headerPairs) {
+  return headerPairs
+    .filter(([k]) => k.toLowerCase() === 'set-cookie')
+    .map(([, raw]) => {
+      const [nv, ...attrs] = raw.split(';').map((s) => s.trim());
+      const i = nv.indexOf('=');
+      const c = { name: nv.slice(0, i), value: nv.slice(i + 1), raw };
+      for (const a of attrs) {
+        const [k, ...v] = a.split('=');
+        c[k.toLowerCase()] = v.length ? v.join('=') : true;
+      }
+      return c;
+    });
+}
+
+export function serializeResponse(res) {
+  const ct = res.headers.find(([k]) => k.toLowerCase() === 'content-type')?.[1] || '';
+  return {
+    status: res.status,
+    statusText: res.statusText,
+    httpVersion: res.httpVersion,
+    headers: res.headers,
+    cookies: parseSetCookies(res.headers),
+    contentType: ct,
+    bodyBase64: res.body.toString('base64'),
+    size: { body: res.rawSize, decoded: res.body.length, headers: res.headersSize },
+    time: Math.round(res.timings.total),
+    timings: res.timings,
+    redirects: res.redirects,
+    remoteAddress: res.remoteAddress,
+    tls: res.tls,
+    finalUrl: res.finalUrl,
+  };
+}
+
+/**
+ * Execute one HTTP request item.
+ * opts: { store, wid, item, chain: [collection, ...folders], scopes, environmentName, info, log, signal }
+ */
+export async function executeRequest(opts) {
+  const { store, wid, item, chain = [], scopes, environmentName, info = {}, signal } = opts;
+  const result = {
+    id: uid(),
+    itemId: item.id,
+    name: item.name,
+    startedAt: Date.now(),
+    tests: [],
+    console: [],
+    scriptErrors: [],
+    response: null,
+    request: null,
+    error: null,
+    nextRequest: undefined,
+    skipped: false,
+    visualizer: null,
+  };
+  const log = (e) => {
+    result.console.push(e);
+    opts.log?.(e);
+  };
+  const work = structuredClone({
+    id: item.id,
+    name: item.name,
+    method: item.method,
+    url: item.url,
+    headers: item.headers || [],
+    body: item.body || { mode: 'none' },
+    auth: item.auth,
+  });
+  const jar = store.jar(wid);
+  const scriptTimeout = 60000;
+  const sendRequest = (def) => sendSimple(store, wid, def, signal);
+  const fullInfo = { ...info, requestName: item.name, requestId: item.id, collectionName: chain[0]?.name };
+  const ctx = (event, response) => ({ event, scopes, work, response, info: fullInfo, jar, sendRequest, log, environmentName, timeoutMs: scriptTimeout });
+
+  const absorb = (r) => {
+    result.tests.push(...r.tests);
+    result.scriptErrors.push(...r.errors);
+    if (r.nextRequest !== undefined) result.nextRequest = r.nextRequest;
+    if (r.visualizer) result.visualizerSpec = r.visualizer;
+    return r;
+  };
+
+  // ---- pre-request scripts (collection -> folders -> request)
+  for (const node of [...chain, item]) {
+    const code = node.scripts?.pre;
+    if (!code) continue;
+    const r = absorb(await runScript(code, ctx('prerequest')));
+    if (r.skipRequest) {
+      result.skipped = true;
+      log({ level: 'info', message: `Request "${item.name}" skipped by pm.execution.skipRequest()`, ts: Date.now() });
+      return finish(result);
+    }
+  }
+
+  const resolve = scopes.resolve;
+  try {
+    // ---- URL
+    const pv = (item.pathVars || []).map((v) => ({ ...v, value: resolve(v.value ?? '') }));
+    let url = resolve(applyPathVars(work.url, pv, encodeURIComponent));
+    url = url.trim();
+    const unresolved = url.match(/^[^/?#]*\{\{([^{}]+)\}\}/);
+    if (unresolved) throw Object.assign(new Error(`Variable {{${unresolved[1]}}} is not defined. Select an environment or define it in the collection/globals.`), { code: 'UNRESOLVED_VARIABLE' });
+
+    // ---- headers
+    const headers = work.headers.filter((h) => h.enabled !== false && h.key).map((h) => [resolve(h.key), resolve(h.value ?? '')]);
+
+    // ---- body
+    const built = buildBody(store, work.body, resolve, log);
+    if (built.contentType && built.body && !hasHeader(headers, 'content-type')) headers.push(['Content-Type', built.contentType]);
+    if (work.body?.mode === 'formdata' && built.contentType) {
+      // multipart boundary must match the body we built
+      const i = headers.findIndex(([k]) => k.toLowerCase() === 'content-type');
+      if (i >= 0 && /multipart\/form-data/i.test(headers[i][1]) && !/boundary=/i.test(headers[i][1])) headers[i] = [headers[i][0], built.contentType];
+    }
+
+    // ---- automatic headers
+    const g = store.settings;
+    if (g.autoUserAgent !== false && !hasHeader(headers, 'user-agent')) headers.push(['User-Agent', USER_AGENT]);
+    if (!hasHeader(headers, 'accept')) headers.push(['Accept', '*/*']);
+    if (g.sendNoCacheHeader !== false && !hasHeader(headers, 'cache-control')) headers.push(['Cache-Control', 'no-cache']);
+    if (!hasHeader(headers, 'accept-encoding')) headers.push(['Accept-Encoding', 'gzip, deflate, br']);
+
+    // ---- auth
+    const { auth: rawAuth } = resolveAuth([...chain, work]);
+    const auth = interpolateDeep(rawAuth, scopes.lookup);
+    const req = { method: work.method, url, headers, body: built.body, formParams: built.formParams || null };
+    if (auth.type === 'oauth2' && !auth.accessToken && auth.autoFetch && auth.accessTokenUrl && ['client_credentials', 'password'].includes(auth.grant_type)) {
+      try {
+        const tok = await fetchOAuth2Token(auth, (m, u, h, b) => sendSimple(store, null, { method: m, url: u, headers: h, body: b }, signal));
+        auth.accessToken = tok.access_token;
+        log({ level: 'info', message: 'OAuth 2.0: fetched new access token automatically', ts: Date.now() });
+      } catch (e) {
+        log({ level: 'error', message: 'OAuth 2.0 auto token fetch failed: ' + e.message, ts: Date.now() });
+      }
+    }
+    if (auth.type !== 'digest') applyAuth(auth, req);
+    else if (auth.realm && auth.nonce) req.headers.push(['Authorization', digestAuthorization(auth, req.method, req.url, {})]);
+
+    const eopts = engineOptions(store, item.settings, signal);
+    const useJar = item.settings?.disableCookies ? null : jar;
+    let res = await sendHttp({ ...eopts, method: req.method, url: req.url, headers: req.headers, body: req.body, jar: useJar });
+
+    if (auth.type === 'digest' && res.status === 401 && !(auth.realm && auth.nonce)) {
+      const challenge = parseDigestChallenge(res.headers.find(([k]) => k.toLowerCase() === 'www-authenticate')?.[1]);
+      if (challenge) {
+        const hdrs = [...req.headers, ['Authorization', digestAuthorization(auth, req.method, req.url, challenge)]];
+        res = await sendHttp({ ...eopts, method: req.method, url: req.url, headers: hdrs, body: req.body, jar: useJar });
+        log({ level: 'info', message: 'Digest auth: retried with challenge response', ts: Date.now() });
+      }
+    }
+    if (useJar) store.saveJar(wid);
+
+    result.request = {
+      method: req.method,
+      url: res.finalUrl || req.url,
+      headers: res.sentHeaders,
+      body: built.preview != null ? String(built.preview).slice(0, 200000) : null,
+    };
+    result.response = serializeResponse(res);
+    log({ level: 'net', message: `${req.method} ${req.url} → ${res.status} ${res.statusText} (${Math.round(res.timings.total)} ms)`, ts: Date.now(), request: item.name, ref: result.id });
+
+    // ---- test scripts (collection -> folders -> request)
+    const sentWork = { ...work, url: req.url, headers: res.sentHeaders.map(([key, value]) => ({ key, value, enabled: true })) };
+    for (const node of [...chain, item]) {
+      const code = node.scripts?.test;
+      if (!code) continue;
+      absorb(await runScript(code, { ...ctx('test', res), work: sentWork }));
+    }
+  } catch (e) {
+    result.error = { message: e.message, code: e.code || null };
+    log({ level: 'error', message: `${work.method} ${work.url} failed: ${e.message}`, ts: Date.now(), request: item.name });
+  }
+  return finish(result);
+}
+
+function finish(result) {
+  if (result.visualizerSpec) {
+    try {
+      const tpl = Handlebars.compile(result.visualizerSpec.template);
+      result.visualizer = tpl(result.visualizerSpec.data ?? {});
+    } catch (e) {
+      result.visualizer = `<pre style="color:#c00">Visualizer template error: ${String(e.message).replace(/</g, '&lt;')}</pre>`;
+    }
+    delete result.visualizerSpec;
+  }
+  result.duration = Date.now() - result.startedAt;
+  return result;
+}

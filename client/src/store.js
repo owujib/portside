@@ -1,0 +1,664 @@
+import { create } from 'zustand';
+import { api, downloadUrl } from './api.js';
+import {
+  uid,
+  newRequest,
+  newWsRequest,
+  newFolder,
+  newCollection,
+  newEnvironment,
+  findItem,
+  findPath,
+  removeItem,
+  insertItem,
+  cloneWithNewIds,
+  normalizeRequest,
+  walk,
+} from '@shared/model.js';
+
+const LS = {
+  get(k, d) {
+    try {
+      const v = localStorage.getItem(k);
+      return v ? JSON.parse(v) : d;
+    } catch {
+      return d;
+    }
+  },
+  set(k, v) {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {}
+  },
+};
+export { LS };
+
+const snap = (x) => JSON.stringify(x);
+const clone = (x) => structuredClone(x);
+export const isDirty = (t) => t.saved != null && snap(t.draft) !== t.saved;
+
+const collectionDraft = (c) => ({ id: c.id, name: c.name, description: c.description || '', auth: c.auth, scripts: c.scripts || { pre: '', test: '' }, variables: c.variables || [] });
+const folderDraft = (f) => ({ id: f.id, name: f.name, description: f.description || '', auth: f.auth, scripts: f.scripts || { pre: '', test: '' } });
+
+let tabSaveTimer;
+const restored = new Set();
+
+export const useStore = create((set, get) => ({
+  ready: false,
+  workspaces: [],
+  wid: null,
+  collections: [],
+  environments: [],
+  globals: { values: [] },
+  mocks: [],
+  monitors: [],
+  history: [],
+  settings: {},
+  activeEnvId: null,
+  tabs: [],
+  activeTabId: null,
+  sidebar: LS.get('sidebar', 'collections'),
+  sidebarWidth: LS.get('sidebarWidth', 300),
+  sidebarCollapsed: LS.get('sidebarCollapsed', false),
+  consoleLogs: [],
+  consoleOpen: false,
+  modal: null,
+  toasts: [],
+  expanded: LS.get('expanded', {}),
+  theme: LS.get('theme', 'dark'),
+
+  // ---------------- boot ----------------
+  async init() {
+    const [workspaces, settings] = await Promise.all([api.workspaces(), api.settings()]);
+    const saved = LS.get('wid', null);
+    const wid = workspaces.some((w) => w.id === saved) ? saved : workspaces[0].id;
+    set({ workspaces, settings });
+    await get().loadWorkspace(wid);
+    set({ ready: true });
+  },
+
+  async loadWorkspace(wid) {
+    if (get().wid) get().flushTabs();
+    const [st, history] = await Promise.all([api.state(wid), api.history(wid).catch(() => [])]);
+    LS.set('wid', wid);
+    const tabsSaved = LS.get('tabs:' + wid, { tabs: [], activeTabId: null });
+    const tabs = (tabsSaved.tabs || []).filter((t) => t.kind !== 'runner').map((t) => ({ ...t, loading: false, result: null }));
+    const envId = LS.get('env:' + wid, null);
+    set({
+      wid,
+      collections: st.collections,
+      environments: st.environments,
+      globals: st.globals || { values: [] },
+      mocks: st.mocks,
+      monitors: st.monitors,
+      history,
+      tabs,
+      activeTabId: tabs.some((t) => t.id === tabsSaved.activeTabId) ? tabsSaved.activeTabId : tabs[0]?.id || null,
+      activeEnvId: st.environments.some((e) => e.id === envId) ? envId : null,
+    });
+  },
+
+  persistTabs() {
+    clearTimeout(tabSaveTimer);
+    tabSaveTimer = setTimeout(() => get().flushTabs(), 250);
+  },
+  /** Write open tabs (with unsaved drafts) to localStorage right away. */
+  flushTabs() {
+    clearTimeout(tabSaveTimer);
+    const { wid, tabs, activeTabId } = get();
+    if (!wid) return;
+    LS.set('tabs:' + wid, { tabs: tabs.map(({ result, loading, execId, ws, wsLog, run, viewing, ...t }) => t), activeTabId });
+  },
+  revertTab(id) {
+    const t = get().tabs.find((x) => x.id === (id ?? get().activeTabId));
+    if (!t || t.saved == null) return;
+    get().setTab(t.id, { draft: JSON.parse(t.saved) });
+    get().toast('Changes reverted');
+  },
+
+  // ---------------- small ui helpers ----------------
+  toast(message, type = 'info') {
+    const id = uid();
+    set((s) => ({ toasts: [...s.toasts, { id, message, type }] }));
+    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), type === 'error' ? 6000 : 3000);
+  },
+  openModal: (modal) => set({ modal }),
+  closeModal: () => set({ modal: null }),
+  setSidebar(s) {
+    LS.set('sidebar', s);
+    set({ sidebar: s, sidebarCollapsed: false });
+    LS.set('sidebarCollapsed', false);
+  },
+  setSidebarCollapsed(v) {
+    LS.set('sidebarCollapsed', v);
+    set({ sidebarCollapsed: v });
+  },
+  setSidebarWidth(w) {
+    LS.set('sidebarWidth', w);
+    set({ sidebarWidth: w });
+  },
+  setTheme(theme) {
+    LS.set('theme', theme);
+    set({ theme });
+  },
+  toggleExpanded(id, value) {
+    const expanded = { ...get().expanded, [id]: value ?? !get().expanded[id] };
+    LS.set('expanded', expanded);
+    set({ expanded });
+  },
+  addConsole(entries) {
+    set((s) => ({ consoleLogs: [...s.consoleLogs, ...entries].slice(-2000) }));
+  },
+  clearConsole: () => set({ consoleLogs: [] }),
+  toggleConsole: (v) => set((s) => ({ consoleOpen: v ?? !s.consoleOpen })),
+  async refreshHistory() {
+    set({ history: await api.history(get().wid) });
+  },
+
+  // ---------------- workspaces ----------------
+  async createWorkspace(name) {
+    const w = await api.createWorkspace(name);
+    set((s) => ({ workspaces: [...s.workspaces, w] }));
+    await get().loadWorkspace(w.id);
+  },
+  async renameWorkspace(id, name) {
+    await api.renameWorkspace(id, name);
+    set((s) => ({ workspaces: s.workspaces.map((w) => (w.id === id ? { ...w, name } : w)) }));
+  },
+  async deleteWorkspace(id) {
+    await api.deleteWorkspace(id);
+    const workspaces = get().workspaces.filter((w) => w.id !== id);
+    set({ workspaces });
+    if (get().wid === id) await get().loadWorkspace(workspaces[0].id);
+  },
+
+  // ---------------- tabs ----------------
+  tab: (id) => get().tabs.find((t) => t.id === (id ?? get().activeTabId)),
+
+  openTab(spec) {
+    const existing = spec.refId && get().tabs.find((t) => t.kind === spec.kind && t.refId === spec.refId);
+    if (existing) {
+      set({ activeTabId: existing.id });
+      get().persistTabs();
+      return existing.id;
+    }
+    const tab = { id: uid(), ui: {}, saved: spec.draft ? snap(spec.draft) : null, ...spec };
+    set((s) => {
+      const i = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const tabs = [...s.tabs];
+      tabs.splice(i + 1, 0, tab);
+      return { tabs, activeTabId: tab.id };
+    });
+    get().persistTabs();
+    return tab.id;
+  },
+  activateTab(id) {
+    set({ activeTabId: id });
+    get().persistTabs();
+  },
+  setTab(id, patch) {
+    set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...(typeof patch === 'function' ? patch(t) : patch) } : t)) }));
+    get().persistTabs();
+  },
+  setTabUi(id, patch) {
+    get().setTab(id, (t) => ({ ui: { ...t.ui, ...patch } }));
+  },
+  updateDraft(id, fn) {
+    set((s) => ({
+      tabs: s.tabs.map((t) => {
+        if (t.id !== id) return t;
+        const d = clone(t.draft);
+        const r = fn(d);
+        return { ...t, draft: r === undefined ? d : r };
+      }),
+    }));
+    get().persistTabs();
+  },
+  closeTab(id, force = false) {
+    const t = get().tabs.find((x) => x.id === id);
+    if (!t) return;
+    if (!force && isDirty(t)) {
+      get().openModal({ type: 'unsaved', tabId: id });
+      return;
+    }
+    t.ws?.close?.();
+    set((s) => {
+      const i = s.tabs.findIndex((x) => x.id === id);
+      const tabs = s.tabs.filter((x) => x.id !== id);
+      let activeTabId = s.activeTabId;
+      if (activeTabId === id) activeTabId = tabs[Math.min(i, tabs.length - 1)]?.id || null;
+      return { tabs, activeTabId };
+    });
+    get().persistTabs();
+  },
+  closeOtherTabs(id) {
+    for (const t of get().tabs) if (t.id !== id && !isDirty(t)) get().closeTab(t.id, true);
+  },
+  moveTab(fromId, toId) {
+    set((s) => {
+      const tabs = [...s.tabs];
+      const from = tabs.findIndex((t) => t.id === fromId);
+      const to = tabs.findIndex((t) => t.id === toId);
+      if (from < 0 || to < 0) return {};
+      tabs.splice(to, 0, tabs.splice(from, 1)[0]);
+      return { tabs };
+    });
+    get().persistTabs();
+  },
+
+  newRequestTab(kind = 'request', partial = {}) {
+    const draft = kind === 'ws' ? newWsRequest(partial) : newRequest(partial);
+    return get().openTab({ kind, refId: draft.id, collectionId: null, draft, isNew: true });
+  },
+
+  openItem(collectionId, itemId) {
+    const col = get().collections.find((c) => c.id === collectionId);
+    if (!col) return;
+    if (col.id === itemId) return get().openTab({ kind: 'collection', refId: col.id, collectionId: col.id, draft: collectionDraft(col) });
+    const path = findPath(col, itemId);
+    if (!path) return;
+    const item = path[path.length - 1];
+    const parentId = path[path.length - 2]?.id;
+    if (item.type === 'folder') return get().openTab({ kind: 'folder', refId: item.id, collectionId, parentId, draft: folderDraft(item) });
+    if (item.type === 'ws') return get().openTab({ kind: 'ws', refId: item.id, collectionId, parentId, draft: clone(item) });
+    return get().openTab({ kind: 'request', refId: item.id, collectionId, parentId, draft: normalizeRequest(clone(item)) });
+  },
+
+  openEnvironment(id) {
+    const env = get().environments.find((e) => e.id === id);
+    if (env) get().openTab({ kind: 'environment', refId: id, draft: clone(env) });
+  },
+  openGlobals() {
+    get().openTab({ kind: 'globals', refId: 'globals', draft: { values: clone(get().globals.values || []) } });
+  },
+  openRunner(collectionId, folderId = null) {
+    return get().openTab({ kind: 'runner', refId: 'runner:' + collectionId + ':' + (folderId || ''), collectionId, draft: null, ui: { folderId } });
+  },
+  openMock(id) {
+    const m = get().mocks.find((x) => x.id === id);
+    if (m) get().openTab({ kind: 'mock', refId: id, draft: clone(m) });
+  },
+  openMonitor(id) {
+    const m = get().monitors.find((x) => x.id === id);
+    if (m) get().openTab({ kind: 'monitor', refId: id, draft: clone(m) });
+  },
+  openExample(collectionId, requestId, exampleId) {
+    const col = get().collections.find((c) => c.id === collectionId);
+    const req = col && findItem(col, requestId);
+    const ex = req?.examples?.find((e) => e.id === exampleId);
+    if (ex) get().openTab({ kind: 'example', refId: exampleId, collectionId, parentId: requestId, draft: clone(ex) });
+  },
+
+  /** sync non-dirty open tabs after an out-of-band change */
+  syncTab(kind, refId, draft) {
+    set((s) => ({
+      tabs: s.tabs.map((t) => (t.kind === kind && t.refId === refId && !isDirty(t) ? { ...t, draft: clone(draft), saved: snap(draft) } : t)),
+    }));
+  },
+
+  async saveTab(id) {
+    const t = get().tabs.find((x) => x.id === (id ?? get().activeTabId));
+    if (!t || !t.draft) return;
+    const { wid } = get();
+    const markSaved = (extra = {}) => get().setTab(t.id, { saved: snap(t.draft), isNew: false, ...extra });
+    try {
+      switch (t.kind) {
+        case 'request':
+        case 'ws': {
+          const col = t.collectionId && get().collections.find((c) => c.id === t.collectionId);
+          if (!col || !findItem(col, t.draft.id)) return get().openModal({ type: 'save', tabId: t.id });
+          await get().mutateCollection(t.collectionId, (c) => {
+            const it = findItem(c, t.draft.id);
+            const examples = it.examples;
+            for (const k of Object.keys(it)) delete it[k];
+            Object.assign(it, clone(t.draft), t.kind === 'request' ? { examples: examples || t.draft.examples || [] } : {});
+          });
+          markSaved();
+          break;
+        }
+        case 'collection':
+          await get().mutateCollection(t.refId, (c) => Object.assign(c, clone(t.draft)));
+          markSaved();
+          break;
+        case 'folder':
+          await get().mutateCollection(t.collectionId, (c) => Object.assign(findItem(c, t.refId), clone(t.draft)));
+          markSaved();
+          break;
+        case 'example':
+          await get().mutateCollection(t.collectionId, (c) => {
+            const r = findItem(c, t.parentId);
+            const i = r.examples.findIndex((e) => e.id === t.refId);
+            if (i >= 0) r.examples[i] = clone(t.draft);
+          });
+          markSaved();
+          break;
+        case 'environment':
+          await api.put(wid, 'environments', t.draft);
+          set((s) => ({ environments: s.environments.map((e) => (e.id === t.refId ? clone(t.draft) : e)) }));
+          markSaved();
+          break;
+        case 'globals':
+          await api.putGlobals(wid, t.draft.values);
+          set({ globals: { values: clone(t.draft.values) } });
+          markSaved();
+          break;
+        case 'mock':
+        case 'monitor': {
+          const kind = t.kind + 's';
+          const saved = await api.put(wid, kind, t.draft);
+          set((s) => ({ [kind]: s[kind].map((m) => (m.id === t.refId ? saved : m)) }));
+          markSaved();
+          break;
+        }
+      }
+      get().toast('Saved');
+    } catch (e) {
+      get().toast('Save failed: ' + e.message, 'error');
+    }
+  },
+
+  async saveRequestTo(tabId, collectionId, parentId, name) {
+    const t = get().tabs.find((x) => x.id === tabId);
+    if (!t) return;
+    const draft = { ...clone(t.draft), name: name || t.draft.name };
+    const col = get().collections.find((c) => c.id === collectionId);
+    if (col && findItem(col, draft.id)) draft.id = uid(); // saving a copy ("Save As")
+    await get().mutateCollection(collectionId, (c) => insertItem(c, parentId || c.id, draft));
+    get().setTab(tabId, { draft, refId: draft.id, collectionId, parentId: parentId || collectionId, saved: snap(draft), isNew: false });
+    if (parentId) get().toggleExpanded(parentId, true);
+    get().toggleExpanded(collectionId, true);
+    get().toast(`Saved to ${col?.name || 'collection'}`);
+  },
+
+  // ---------------- collections ----------------
+  async mutateCollection(colId, fn) {
+    const col = get().collections.find((c) => c.id === colId);
+    if (!col) throw new Error('Collection not found');
+    const c = clone(col);
+    fn(c);
+    set((s) => ({ collections: s.collections.map((x) => (x.id === colId ? c : x)) }));
+    await api.put(get().wid, 'collections', c);
+    return c;
+  },
+  async createCollection(name = 'New Collection', partial = {}) {
+    const c = newCollection({ name, ...partial });
+    set((s) => ({ collections: [...s.collections, c] }));
+    await api.put(get().wid, 'collections', c);
+    get().toggleExpanded(c.id, true);
+    return c;
+  },
+  async addItem(colId, parentId, type) {
+    const item = type === 'folder' ? newFolder() : type === 'ws' ? newWsRequest() : newRequest();
+    await get().mutateCollection(colId, (c) => insertItem(c, parentId || c.id, item));
+    get().toggleExpanded(parentId || colId, true);
+    get().openItem(colId, item.id);
+    return item;
+  },
+  async renameItem(colId, itemId, name) {
+    if (!name) return;
+    await get().mutateCollection(colId, (c) => {
+      const it = colId === itemId ? c : findItem(c, itemId);
+      if (it) it.name = name;
+    });
+    set((s) => ({
+      tabs: s.tabs.map((t) => {
+        if (t.refId !== itemId || !t.draft) return t;
+        const wasDirty = isDirty(t);
+        const draft = { ...t.draft, name };
+        return { ...t, draft, saved: wasDirty ? t.saved : snap(draft) };
+      }),
+    }));
+  },
+  async deleteItem(colId, itemId) {
+    const col = get().collections.find((c) => c.id === colId);
+    const node = col && findItem(col, itemId);
+    const ids = new Set();
+    if (node) walk(node, (n) => ids.add(n.id));
+    await get().mutateCollection(colId, (c) => removeItem(c, itemId));
+    for (const t of get().tabs) if (ids.has(t.refId) || ids.has(t.parentId)) get().closeTab(t.id, true);
+  },
+  async duplicateItem(colId, itemId) {
+    let copy;
+    await get().mutateCollection(colId, (c) => {
+      const path = findPath(c, itemId);
+      const item = path[path.length - 1];
+      const parent = path[path.length - 2];
+      copy = cloneWithNewIds(item);
+      copy.name = item.name + ' Copy';
+      parent.items.splice(parent.items.indexOf(item) + 1, 0, copy);
+    });
+    return copy;
+  },
+  async moveItem(srcColId, itemId, dstColId, dstParentId, index = -1) {
+    if (itemId === dstParentId) return;
+    const src = get().collections.find((c) => c.id === srcColId);
+    const node = findItem(src, itemId);
+    if (!node) return;
+    if (dstColId === srcColId && findItem(node, dstParentId)) return; // can't drop into itself
+    let moved;
+    if (srcColId === dstColId) {
+      await get().mutateCollection(srcColId, (c) => {
+        moved = removeItem(c, itemId);
+        insertItem(c, dstParentId, moved, index);
+      });
+    } else {
+      await get().mutateCollection(srcColId, (c) => (moved = removeItem(c, itemId)));
+      await get().mutateCollection(dstColId, (c) => insertItem(c, dstParentId, moved, index));
+      set((s) => ({ tabs: s.tabs.map((t) => (t.refId === itemId ? { ...t, collectionId: dstColId } : t)) }));
+    }
+    set((s) => ({ tabs: s.tabs.map((t) => (t.refId === itemId ? { ...t, parentId: dstParentId } : t)) }));
+  },
+  async deleteCollection(id) {
+    await api.remove(get().wid, 'collections', id);
+    set((s) => ({ collections: s.collections.filter((c) => c.id !== id) }));
+    for (const t of get().tabs) if (t.collectionId === id) get().closeTab(t.id, true);
+  },
+  async duplicateCollection(id) {
+    const c = get().collections.find((x) => x.id === id);
+    const copy = cloneWithNewIds(c);
+    copy.name = c.name + ' Copy';
+    set((s) => ({ collections: [...s.collections, copy] }));
+    await api.put(get().wid, 'collections', copy);
+  },
+  async reorderCollections(ids) {
+    const map = new Map(get().collections.map((c) => [c.id, c]));
+    set({ collections: ids.map((i) => map.get(i)).filter(Boolean) });
+    await api.reorder(get().wid, 'collections', ids);
+  },
+  exportCollection(id) {
+    downloadUrl(`/api/ws/${get().wid}/export/collection/${id}`);
+  },
+
+  async saveExample(tabId) {
+    const t = get().tabs.find((x) => x.id === tabId);
+    const r = t?.result?.response;
+    if (!r) return;
+    const col = t.collectionId && get().collections.find((c) => c.id === t.collectionId);
+    if (!col || !findItem(col, t.draft.id)) return get().toast('Save the request to a collection first', 'error');
+    let body = '';
+    try {
+      body = new TextDecoder().decode(Uint8Array.from(atob(r.bodyBase64), (c) => c.charCodeAt(0)));
+    } catch {}
+    const ex = {
+      id: uid(),
+      name: `${r.status} ${r.statusText}`.trim() || 'Example',
+      code: r.status,
+      status: r.statusText,
+      headers: r.headers.map(([key, value]) => ({ id: uid(), key, value, enabled: true })),
+      body,
+      previewLanguage: /json/.test(r.contentType) ? 'json' : /html/.test(r.contentType) ? 'html' : /xml/.test(r.contentType) ? 'xml' : 'text',
+      request: { method: t.draft.method, url: t.draft.url, body: t.draft.body?.raw || '' },
+    };
+    await get().mutateCollection(t.collectionId, (c) => {
+      const it = findItem(c, t.draft.id);
+      it.examples = [...(it.examples || []), ex];
+    });
+    get().setTab(tabId, (tt) => ({ draft: { ...tt.draft, examples: [...(tt.draft.examples || []), ex] }, saved: tt.saved && JSON.stringify({ ...JSON.parse(tt.saved), examples: [...(JSON.parse(tt.saved).examples || []), ex] }) }));
+    get().toggleExpanded(t.draft.id, true);
+    get().toast('Example saved');
+  },
+  async deleteExample(colId, reqId, exId) {
+    await get().mutateCollection(colId, (c) => {
+      const it = findItem(c, reqId);
+      it.examples = (it.examples || []).filter((e) => e.id !== exId);
+    });
+    set((s) => ({
+      tabs: s.tabs
+        .filter((t) => t.refId !== exId)
+        .map((t) => {
+          if (t.refId !== reqId || !t.draft?.examples) return t;
+          const draft = { ...t.draft, examples: t.draft.examples.filter((e) => e.id !== exId) };
+          return { ...t, draft, saved: t.saved && JSON.stringify({ ...JSON.parse(t.saved), examples: (JSON.parse(t.saved).examples || []).filter((e) => e.id !== exId) }) };
+        }),
+    }));
+  },
+
+  // ---------------- environments ----------------
+  async createEnvironment(name = 'New Environment', values = []) {
+    const e = newEnvironment(name, values);
+    set((s) => ({ environments: [...s.environments, e] }));
+    await api.put(get().wid, 'environments', e);
+    get().openEnvironment(e.id);
+    return e;
+  },
+  async putEnvironment(env) {
+    set((s) => ({ environments: s.environments.map((e) => (e.id === env.id ? env : e)) }));
+    get().syncTab('environment', env.id, env);
+    await api.put(get().wid, 'environments', env);
+  },
+  async deleteEnvironment(id) {
+    await api.remove(get().wid, 'environments', id);
+    set((s) => ({ environments: s.environments.filter((e) => e.id !== id), activeEnvId: s.activeEnvId === id ? null : s.activeEnvId }));
+    for (const t of get().tabs) if (t.kind === 'environment' && t.refId === id) get().closeTab(t.id, true);
+  },
+  async duplicateEnvironment(id) {
+    const e = get().environments.find((x) => x.id === id);
+    await get().createEnvironment(e.name + ' Copy', clone(e.values).map((v) => ({ ...v, id: uid() })));
+  },
+  async putGlobals(values) {
+    set({ globals: { values } });
+    get().syncTab('globals', 'globals', { values });
+    await api.putGlobals(get().wid, values);
+  },
+  /** Create or update a variable in a scope: 'Environment' (active env), 'Collection', or 'Global'. */
+  async setVariable(scope, collectionId, key, value) {
+    const upsert = (arr) => {
+      const out = arr.map((v) => ({ ...v }));
+      const ex = out.find((v) => v.key === key);
+      if (ex) {
+        ex.value = value;
+        ex.enabled = true;
+      } else out.push({ id: uid(), key, value, enabled: true, type: 'default', description: '' });
+      return out;
+    };
+    if (scope === 'Environment') {
+      const env = get().environments.find((e) => e.id === get().activeEnvId);
+      if (!env) throw new Error('No active environment');
+      await get().putEnvironment({ ...env, values: upsert(env.values) });
+    } else if (scope === 'Collection') {
+      const c = await get().mutateCollection(collectionId, (col) => (col.variables = upsert(col.variables || [])));
+      get().syncTab('collection', c.id, collectionDraft(c));
+    } else await get().putGlobals(upsert(get().globals.values || []));
+  },
+
+  setActiveEnv(id) {
+    LS.set('env:' + get().wid, id);
+    set({ activeEnvId: id });
+  },
+
+  // ---------------- mocks & monitors ----------------
+  async createMock(collectionId, name) {
+    const m = { id: uid(), name: name || 'Mock Server', collectionId, delay: 0, createdAt: Date.now() };
+    await api.put(get().wid, 'mocks', m);
+    set((s) => ({ mocks: [...s.mocks, m] }));
+    get().openMock(m.id);
+  },
+  async createMonitor(collectionId, name) {
+    const m = { id: uid(), name: name || 'Monitor', collectionId, environmentId: get().activeEnvId, intervalMinutes: 60, enabled: true, persistVariables: false, runs: [] };
+    await api.put(get().wid, 'monitors', m);
+    set((s) => ({ monitors: [...s.monitors, m] }));
+    get().openMonitor(m.id);
+  },
+  async deleteEntity(kind, id) {
+    await api.remove(get().wid, kind, id);
+    set((s) => ({ [kind]: s[kind].filter((m) => m.id !== id) }));
+    for (const t of get().tabs) if (t.refId === id) get().closeTab(t.id, true);
+  },
+  setEntity(kind, obj) {
+    set((s) => ({ [kind]: s[kind].map((m) => (m.id === obj.id ? obj : m)) }));
+    get().syncTab(kind.slice(0, -1), obj.id, obj);
+  },
+
+  // ---------------- sending ----------------
+  async send(tabId) {
+    const t = get().tabs.find((x) => x.id === (tabId ?? get().activeTabId));
+    if (!t || t.kind !== 'request' || t.loading) return;
+    const execId = uid();
+    get().setTab(t.id, { loading: true, execId, sentAt: Date.now() });
+    try {
+      const { result, changed } = await api.send(get().wid, {
+        request: t.draft,
+        collectionId: t.collectionId,
+        parentId: t.parentId,
+        environmentId: get().activeEnvId,
+        execId,
+      });
+      get().setTab(t.id, { loading: false, result, viewing: null });
+      get().applyChanged(changed);
+      get().addConsole(result.console.map((c) => (c.ref === result.id ? { ...c, result: { request: result.request, response: { ...result.response, bodyBase64: undefined }, error: result.error } } : c)));
+      get().refreshHistory();
+    } catch (e) {
+      get().setTab(t.id, { loading: false, result: { error: { message: e.message }, tests: [], console: [], scriptErrors: [] } });
+    }
+  },
+  /** After a reload, bring back the last stored response for a request tab. */
+  async restoreResponse(tabId) {
+    const t = get().tabs.find((x) => x.id === tabId);
+    if (!t || t.kind !== 'request' || t.result || t.loading || restored.has(tabId)) return;
+    restored.add(tabId);
+    try {
+      const result = await api.response(get().wid, t.draft.id, 'latest');
+      const cur = get().tabs.find((x) => x.id === tabId);
+      if (cur && !cur.result && !cur.loading) get().setTab(tabId, { result });
+    } catch {}
+  },
+  cancel(tabId) {
+    const t = get().tabs.find((x) => x.id === tabId);
+    if (t?.execId) api.cancel(t.execId);
+  },
+  applyChanged(changed = {}) {
+    if (changed.globals) {
+      set({ globals: { values: changed.globals } });
+      get().syncTab('globals', 'globals', { values: changed.globals });
+    }
+    if (changed.environment) {
+      const { id, values } = changed.environment;
+      set((s) => ({ environments: s.environments.map((e) => (e.id === id ? { ...e, values } : e)) }));
+      const env = get().environments.find((e) => e.id === id);
+      if (env) get().syncTab('environment', id, env);
+    }
+    if (changed.collectionVariables) {
+      const { id, values } = changed.collectionVariables;
+      set((s) => ({ collections: s.collections.map((c) => (c.id === id ? { ...c, variables: values } : c)) }));
+      const c = get().collections.find((x) => x.id === id);
+      if (c) get().syncTab('collection', id, collectionDraft(c));
+    }
+  },
+
+  /** Re-read collections/environments/globals from the server without touching tabs. */
+  async refreshState() {
+    const st = await api.state(get().wid);
+    set({ collections: st.collections, environments: st.environments, globals: st.globals || { values: [] }, mocks: st.mocks, monitors: st.monitors });
+    for (const e of st.environments) get().syncTab('environment', e.id, e);
+    get().syncTab('globals', 'globals', { values: st.globals?.values || [] });
+    for (const c of st.collections) get().syncTab('collection', c.id, collectionDraft(c));
+  },
+
+  async importData(payload) {
+    const out = await api.import(get().wid, payload);
+    const st = await api.state(get().wid);
+    set({ collections: st.collections, environments: st.environments, globals: st.globals });
+    for (const c of out.collections) get().toggleExpanded(c.id, true);
+    return out;
+  },
+}));
