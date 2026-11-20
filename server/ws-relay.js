@@ -2,10 +2,10 @@
 // Lets you set custom headers / skip TLS verification, which browsers cannot do directly.
 import WebSocket, { WebSocketServer } from 'ws';
 
-export function attachWsRelay(server, store) {
+export function attachWsRelay(server, store, guard) {
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket, head) => {
-    if (!req.url.startsWith('/api/ws-relay')) return socket.destroy();
+    if (!req.url.startsWith('/api/ws-relay') || (guard && !guard.upgrade(req))) return socket.destroy();
     wss.handleUpgrade(req, socket, head, (client) => wss.emit('connection', client, req));
   });
 

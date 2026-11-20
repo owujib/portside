@@ -11,6 +11,11 @@ import WebSocket, { WebSocketServer } from 'ws';
 const PORT = 4300 + Math.floor(Math.random() * 500);
 const BASE = `http://127.0.0.1:${PORT}`;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-test-'));
+const TOKEN = 'test-token-' + Math.random().toString(36).slice(2);
+// every API call made by these tests carries the session token, like the desktop app window does
+const rawFetch = globalThis.fetch;
+globalThis.fetch = (url, opts = {}) =>
+  String(url).includes('/api/') ? rawFetch(url, { ...opts, headers: { ...(opts.headers || {}), 'x-dispatch-token': TOKEN } }) : rawFetch(url, opts);
 let proc;
 let wid;
 let wsEcho;
@@ -37,7 +42,7 @@ const req = (partial) => ({
 });
 
 before(async () => {
-  proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DISPATCH_DATA: dataDir }, stdio: 'pipe' });
+  proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DISPATCH_DATA: dataDir, DISPATCH_TOKEN: TOKEN, DISPATCH_NO_DPAPI: '1' }, stdio: 'pipe' });
   for (let i = 0; i < 50; i++) {
     try {
       if ((await fetch(BASE + '/api/health')).ok) break;
@@ -54,10 +59,10 @@ before(async () => {
   wsPort = wsEcho.address().port;
 });
 
-after(() => {
-  proc?.kill();
+after(async () => {
+  if (proc && proc.exitCode === null) await new Promise((r) => (proc.once('exit', r), proc.kill()));
   wsEcho?.close();
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('send: variables from environment, scripts persist env changes, cookies round trip', async () => {
@@ -183,7 +188,7 @@ test('response history is stored per request and restorable', async () => {
 });
 
 test('websocket relay forwards headers and messages', async () => {
-  const relay = new WebSocket(`ws://127.0.0.1:${PORT}/api/ws-relay`);
+  const relay = new WebSocket(`ws://127.0.0.1:${PORT}/api/ws-relay`, { headers: { 'x-dispatch-token': TOKEN } });
   const msgs = [];
   await new Promise((r) => relay.on('open', r));
   relay.on('message', (m) => msgs.push(JSON.parse(m.toString())));
@@ -197,4 +202,31 @@ test('websocket relay forwards headers and messages', async () => {
   relay.send(JSON.stringify({ type: 'send', data: 'ping' }));
   assert.ok(await waitFor((m) => m.direction === 'in' && m.data === 'echo:ping'));
   relay.close();
+});
+
+test('local API refuses requests without the session token, other origins and foreign hosts', async () => {
+  const wsList = BASE + '/api/workspaces';
+  assert.equal((await rawFetch(wsList)).status, 401);
+  assert.equal((await fetch(wsList)).status, 200);
+  assert.equal((await rawFetch(wsList, { headers: { 'x-dispatch-token': TOKEN, origin: 'https://evil.example' } })).status, 403);
+  const viaHost = await new Promise((resolve) =>
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/workspaces', headers: { host: 'attacker.example', 'x-dispatch-token': TOKEN } }, (r) => (r.resume(), resolve(r.statusCode)))
+  );
+  assert.equal(viaHost, 421);
+  assert.equal((await rawFetch(BASE + '/api/health')).status, 200, 'health stays public for the single-instance check');
+  // the app window exchanges ?dispatch_token= for an HttpOnly cookie
+  const login = await rawFetch(BASE + '/?dispatch_token=' + TOKEN, { redirect: 'manual' });
+  assert.equal(login.status, 302);
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie, /HttpOnly; SameSite=Strict/);
+  assert.equal((await rawFetch(wsList, { headers: { cookie: cookie.split(';')[0] } })).status, 200);
+  assert.equal((await rawFetch(BASE + '/?dispatch_token=wrong', { redirect: 'manual' })).status, 401);
+  // websocket relay without token is rejected
+  await assert.rejects(
+    new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${PORT}/api/ws-relay`);
+      ws.on('open', resolve);
+      ws.on('error', reject);
+    })
+  );
 });

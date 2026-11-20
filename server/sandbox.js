@@ -1,6 +1,7 @@
 // Postman-compatible `pm.*` scripting sandbox for pre-request and test scripts.
-// NOTE: node:vm is not a security boundary. Scripts are trusted (they are your own) and run
-// with access only to the APIs exposed here, but do not run untrusted collections.
+// This module builds the pm.* API inside a node:vm context. node:vm alone is not a security boundary,
+// so the server never calls runScript here directly: script-runner.js executes it inside script-host.js,
+// a separate process running under Node's permission model (no file writes, no child processes).
 import vm from 'node:vm';
 import util from 'node:util';
 import crypto from 'node:crypto';

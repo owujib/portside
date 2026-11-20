@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 
 const VERSION = process.env.DISPATCH_VERSION_INFO || '0.0.0';
 const isWin = process.platform === 'win32';
@@ -103,14 +104,16 @@ function openWindow(url) {
   return spawn(browser, args, { stdio: 'ignore', windowsHide: false });
 }
 
+const appUrl = (port, token) => `http://127.0.0.1:${port}/?dispatch_token=${token}`;
+
 // ---------- single instance ----------
 const lockFile = path.join(appHome, 'instance.json');
 async function existingInstance() {
   try {
-    const { port, pid } = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+    const { port, pid, token } = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
     process.kill(pid, 0); // throws if not running
     const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    if (r.ok) return port;
+    if (r.ok) return { port, token };
   } catch {}
   return null;
 }
@@ -118,10 +121,13 @@ async function existingInstance() {
 async function main() {
   const running = await existingInstance();
   if (running) {
-    openWindow(`http://127.0.0.1:${running}`);
+    openWindow(appUrl(running.port, running.token));
     return setTimeout(() => process.exit(0), 1500);
   }
 
+  // fresh session token for this launch: only the app window (which receives it) can use the local API
+  const token = crypto.randomBytes(24).toString('base64url');
+  process.env.DISPATCH_TOKEN = token;
   process.env.DISPATCH_EMBEDDED = '1';
   process.env.PORT = '0';
   process.env.HOST = '127.0.0.1';
@@ -136,7 +142,7 @@ async function main() {
   } catch (e) {
     fatal(`Dispatch could not start its local server:\n${e.message}`);
   }
-  fs.writeFileSync(lockFile, JSON.stringify({ port, pid: process.pid, version: VERSION, data: process.env.DISPATCH_DATA }));
+  fs.writeFileSync(lockFile, JSON.stringify({ port, pid: process.pid, token, version: VERSION, data: process.env.DISPATCH_DATA }), { mode: 0o600 });
   console.log(`Dispatch ${VERSION} ready on port ${port}; data in ${process.env.DISPATCH_DATA}`);
 
   const quit = async () => {
@@ -150,7 +156,7 @@ async function main() {
   process.on('SIGINT', quit);
   process.on('SIGTERM', quit);
 
-  const win = openWindow(`http://127.0.0.1:${port}`);
+  const win = openWindow(appUrl(port, token));
   if (win) {
     const started = Date.now();
     win.on('exit', () => {

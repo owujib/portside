@@ -6,7 +6,7 @@ import { interpolateDeep } from '../shared/variables.js';
 import { applyPathVars } from '../shared/url.js';
 import { sendHttp } from './http-engine.js';
 import { applyAuth, parseDigestChallenge, digestAuthorization, fetchOAuth2Token } from './auth.js';
-import { runScript } from './sandbox.js';
+import { runScript } from './script-runner.js';
 
 export const USER_AGENT = 'Dispatch/0.1 (self-hosted API client)';
 

@@ -15,6 +15,7 @@ import { importAny } from './convert/index.js';
 import { exportPostmanCollection, exportPostmanEnvironment } from './convert/postman.js';
 import { fetchOAuth2Token, pkcePair } from './auth.js';
 import { uid } from '../shared/model.js';
+import { createGuard } from './guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VERSION =
@@ -36,6 +37,8 @@ const app = express();
 const inflight = new Map(); // execId -> AbortController
 
 app.disable('x-powered-by');
+const LOOPBACK = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
+const guard = createGuard({ token: process.env.DISPATCH_TOKEN || '', loopbackOnly: LOOPBACK, port: () => server.address()?.port || PORT });
 
 if (BASIC) {
   app.use((req, res, next) => {
@@ -74,6 +77,10 @@ app.use('/echo', express.raw({ type: '*/*', limit: '20mb' }), (req, res) => {
   const status = Number(req.query.status) || 200;
   setTimeout(() => res.status(status).json(out), Math.min(30000, Number(req.query.delay) || 0));
 });
+
+app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION }));
+app.use('/api', guard.api);
+app.use(guard.login);
 
 // JSON bodies for the API, except uploads: /api/files takes the raw bytes of any file (including .json files)
 app.use('/api', express.json({ limit: '100mb', type: (req) => !req.url.startsWith('/files') && /json/i.test(req.headers['content-type'] || '') }));
@@ -377,7 +384,6 @@ app.get('/oauth/callback', (req, res) => {
 </script></body>`);
 });
 
-app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION }));
 
 // ---------------- UI ----------------
 const dist = process.env.DISPATCH_DIST || path.resolve(__dirname, '../client/dist');
@@ -392,7 +398,7 @@ if (fs.existsSync(dist)) {
 }
 
 const server = http.createServer(app);
-attachWsRelay(server, store);
+attachWsRelay(server, store, guard);
 
 /** Resolves with the actual port once listening (PORT=0 lets the OS pick a free one, used by the desktop app). */
 export const ready = new Promise((resolve, reject) => {
@@ -406,6 +412,7 @@ export const ready = new Promise((resolve, reject) => {
   server.listen(process.env.PORT === '0' ? 0 : PORT, HOST, () => {
     const port = server.address().port;
     monitors.start();
+    store.backupIfDue().catch((e) => console.warn('Backup failed: ' + e.message));
     console.log(`Dispatch running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${port}  (data: ${store.dir})`);
     if (!['127.0.0.1', 'localhost', '::1'].includes(HOST) && !BASIC)
       console.warn('WARNING: listening on a non-loopback address without DISPATCH_AUTH. Anyone who can reach this port can send requests and run scripts as this machine.');
@@ -416,6 +423,9 @@ export const ready = new Promise((resolve, reject) => {
 export function shutdown() {
   return new Promise((resolve) => {
     server.closeAllConnections?.();
-    server.close(() => resolve());
+    server.close(() => {
+      store.close();
+      resolve();
+    });
   });
 }

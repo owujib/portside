@@ -1,0 +1,61 @@
+// Protects the local API from other programs and websites.
+// - Host check: only loopback host names are accepted (blocks DNS-rebinding attacks).
+// - Origin check: browser requests must come from a loopback origin (blocks other websites).
+// - Session token (when DISPATCH_TOKEN is set, as the desktop app does on every launch):
+//   the app window opens /?dispatch_token=<token>; the server swaps it for an HttpOnly, SameSite=Strict
+//   cookie and every /api request and WebSocket upgrade must carry it (or an X-Dispatch-Token header).
+import crypto from 'node:crypto';
+
+const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+const same = (a, b) => {
+  const x = Buffer.from(String(a || ''));
+  const y = Buffer.from(String(b || ''));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+
+function cookie(req, name) {
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return null;
+}
+
+export function createGuard({ token = '', loopbackOnly = true, port = () => 0 } = {}) {
+  const cookieName = () => `dispatch_session_${port()}`;
+
+  /** Returns null when the request may proceed, otherwise [status, message]. */
+  function check(req) {
+    if (loopbackOnly && !LOOPBACK_HOST.test(req.headers.host || '')) return [421, 'Dispatch only answers on localhost'];
+    const origin = req.headers.origin;
+    if (origin && !LOOPBACK_ORIGIN.test(origin)) return [403, 'Cross-origin requests are not allowed'];
+    if (token && !same(req.headers['x-dispatch-token'], token) && !same(cookie(req, cookieName()), token))
+      return [401, 'Open Dispatch from its desktop app (session token missing or expired)'];
+    return null;
+  }
+
+  return {
+    /** Express middleware for /api. */
+    api(req, res, next) {
+      const bad = check(req);
+      if (!bad) return next();
+      res.status(bad[0]).json({ error: bad[1], code: 'DISPATCH_GUARD' });
+    },
+    /** Express middleware for page loads: exchanges ?dispatch_token= for the session cookie. */
+    login(req, res, next) {
+      const t = req.query?.dispatch_token;
+      if (!token || !t) return next();
+      if (!same(t, token)) return res.status(401).send('Invalid session token');
+      res.setHeader('Set-Cookie', `${cookieName()}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`);
+      const url = new URL(req.originalUrl, 'http://x');
+      url.searchParams.delete('dispatch_token');
+      res.redirect(302, url.pathname + url.search);
+    },
+    /** For WebSocket upgrades; returns true when allowed. */
+    upgrade(req) {
+      return !check(req);
+    },
+  };
+}

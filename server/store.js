@@ -1,27 +1,23 @@
-// File-based persistence. Everything lives under DATA_DIR (default ./data).
+// Local-first persistence: one SQLite database (Node's built-in node:sqlite) under DATA_DIR.
+// - WAL journal + synchronous=FULL: a crash mid-write never leaves a half-written document.
+// - Every multi-row change runs in a single transaction.
+// - Schema versioned with ordered migrations (meta.schema_version).
+// - Secrets (auth credentials, variables of type "secret") are encrypted at rest (see secrets.js).
+// - Each workspace's rows are keyed by workspace id; nothing is shared across workspaces except app settings.
+// - A `changes` log records every document write/delete (used by the optional sync add-on).
+// Legacy JSON data (v0.1/v0.2) is imported automatically on first start and kept as a backup folder.
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync, backup } from 'node:sqlite';
 import { CookieJar } from 'tough-cookie';
 import { uid, newEnvironment } from '../shared/model.js';
+import { Cipher, loadKey, mapSecrets } from './secrets.js';
 
 export const DATA_DIR = path.resolve(process.env.DISPATCH_DATA || 'data');
-const KINDS = ['collections', 'environments', 'mocks', 'monitors'];
+export const KINDS = ['collections', 'environments', 'mocks', 'monitors'];
 const HISTORY_CAP = 1000;
 const RESPONSE_CAP = 10;
-
-function readJson(file, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
-function writeJson(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + '.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-  fs.renameSync(tmp, file);
-}
+const BACKUPS_KEPT = 5;
 
 const defaultSettings = () => ({
   requestTimeout: 0,
@@ -35,95 +31,265 @@ const defaultSettings = () => ({
   historyEnabled: true,
 });
 
+// Ordered schema migrations. Never edit a shipped migration; append a new one.
+const MIGRATIONS = [
+  // 1: initial schema
+  `CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL);
+   CREATE TABLE documents (
+     wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL,
+     data TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1, updated INTEGER NOT NULL,
+     PRIMARY KEY (wid, kind, id));
+   CREATE TABLE workspace_state (wid TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE, globals TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '{}');
+   CREATE TABLE history (id TEXT PRIMARY KEY, wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, ts INTEGER NOT NULL, data TEXT NOT NULL);
+   CREATE INDEX history_wid_ts ON history (wid, ts DESC);
+   CREATE TABLE responses (id TEXT PRIMARY KEY, wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, req_id TEXT NOT NULL, ts INTEGER NOT NULL, data TEXT NOT NULL);
+   CREATE INDEX responses_req ON responses (wid, req_id, ts DESC);
+   CREATE TABLE cookies (wid TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE, data TEXT NOT NULL);
+   CREATE TABLE settings (key TEXT PRIMARY KEY, data TEXT NOT NULL);
+   CREATE TABLE files (id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, content_type TEXT NOT NULL, created INTEGER NOT NULL);
+   CREATE TABLE changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, wid TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, op TEXT NOT NULL, rev INTEGER NOT NULL, ts INTEGER NOT NULL);
+   CREATE INDEX changes_wid ON changes (wid, seq);`,
+];
+
 export class Store {
-  constructor(dir = DATA_DIR) {
+  constructor(dir = DATA_DIR, { key } = {}) {
     this.dir = dir;
     fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
-    this.metaFile = path.join(dir, 'workspaces.json');
-    this.meta = readJson(this.metaFile, null);
-    if (!this.meta) {
-      this.meta = { workspaces: [{ id: uid(), name: 'My Workspace' }] };
-      writeJson(this.metaFile, this.meta);
-    }
-    this.settingsFile = path.join(dir, 'settings.json');
-    this.settings = { ...defaultSettings(), ...readJson(this.settingsFile, {}) };
-    this.cache = new Map();
+    this.dbFile = path.join(dir, 'dispatch.db');
+    const fresh = !fs.existsSync(this.dbFile);
+    this.cipher = new Cipher(key || loadKey(dir));
+    this.cache = new Map(); // wid -> in-memory workspace state (plaintext)
+    this.written = new Map(); // `${wid}|${kind}|${id}` -> last JSON written (skip no-op writes)
     this.jars = new Map();
+    this.db = this.open();
+    try {
+      this.migrate();
+      if (fresh) this.importLegacyJson();
+      if (!this.listWorkspaces().length) this.createWorkspace('My Workspace');
+    } catch (e) {
+      this.close();
+      throw e;
+    }
+    this.settings = { ...defaultSettings(), ...(this.readSetting('app') || {}) };
+  }
+
+  open() {
+    let db;
+    try {
+      db = new DatabaseSync(this.dbFile);
+      const ok = db.prepare('PRAGMA quick_check').get();
+      if (ok && Object.values(ok)[0] !== 'ok') throw new Error('integrity check failed: ' + Object.values(ok)[0]);
+    } catch (e) {
+      // Corrupt database: keep it for inspection and restore the newest automatic backup if there is one.
+      try {
+        db?.close();
+      } catch {}
+      const aside = `${this.dbFile}.corrupt-${Date.now()}`;
+      console.error(`Database problem (${e.message}); moved to ${aside}`);
+      for (const ext of ['', '-wal', '-shm']) if (fs.existsSync(this.dbFile + ext)) fs.renameSync(this.dbFile + ext, aside + ext);
+      const latest = this.backups()[0];
+      if (latest) {
+        fs.copyFileSync(latest, this.dbFile);
+        console.error(`Restored ${latest}`);
+      }
+      db = new DatabaseSync(this.dbFile);
+    }
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    return db;
+  }
+
+  migrate() {
+    this.db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+    const current = row ? Number(row.value) : 0;
+    if (current > MIGRATIONS.length) throw new Error(`This data was written by a newer Dispatch (schema ${current}); please update Dispatch.`);
+    for (let v = current; v < MIGRATIONS.length; v++) {
+      this.tx(() => {
+        this.db.exec(MIGRATIONS[v]);
+        this.db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(v + 1));
+      });
+    }
+  }
+
+  get schemaVersion() {
+    return Number(this.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value || 0);
+  }
+
+  /** Runs fn inside a transaction (nested calls join the outer one). */
+  tx(fn) {
+    if (this.inTx) return fn();
+    this.db.exec('BEGIN IMMEDIATE');
+    this.inTx = true;
+    try {
+      const r = fn();
+      this.db.exec('COMMIT');
+      return r;
+    } catch (e) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {}
+      throw e;
+    } finally {
+      this.inTx = false;
+    }
+  }
+
+  close() {
+    try {
+      this.db.close();
+    } catch {}
+  }
+
+  // ---- automatic backups (data/backups/dispatch-<ts>.db) ----
+  backups() {
+    const d = path.join(this.dir, 'backups');
+    if (!fs.existsSync(d)) return [];
+    return fs
+      .readdirSync(d)
+      .filter((f) => /^dispatch-\d+\.db$/.test(f))
+      .sort()
+      .reverse()
+      .map((f) => path.join(d, f));
+  }
+  async backupIfDue(maxAgeMs = 24 * 3600 * 1000) {
+    const last = this.backups()[0];
+    const ts = last ? Number(path.basename(last).match(/\d+/)[0]) : 0;
+    if (Date.now() - ts < maxAgeMs) return null;
+    const d = path.join(this.dir, 'backups');
+    fs.mkdirSync(d, { recursive: true });
+    const target = path.join(d, `dispatch-${Date.now()}.db`);
+    await backup(this.db, target);
+    for (const old of this.backups().slice(BACKUPS_KEPT)) fs.rmSync(old, { force: true });
+    return target;
+  }
+
+  // ---- (de)serialisation with secret encryption ----
+  enc(obj) {
+    return JSON.stringify(mapSecrets(obj, (v) => this.cipher.encrypt(v)));
+  }
+  dec(text) {
+    return mapSecrets(JSON.parse(text), (v) => this.cipher.decrypt(v));
   }
 
   // ---- workspaces ----
   listWorkspaces() {
-    return this.meta.workspaces;
+    return this.db.prepare('SELECT id, name FROM workspaces ORDER BY position, created').all().map((r) => ({ id: r.id, name: r.name }));
   }
-  createWorkspace(name) {
-    const w = { id: uid(), name: name || 'Workspace' };
-    this.meta.workspaces.push(w);
-    writeJson(this.metaFile, this.meta);
-    return w;
+  createWorkspace(name, id = uid()) {
+    const now = Date.now();
+    const pos = this.db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM workspaces').get().p;
+    this.tx(() => {
+      this.db.prepare('INSERT INTO workspaces (id, name, position, created, updated) VALUES (?, ?, ?, ?, ?)').run(id, name || 'Workspace', pos, now, now);
+      this.db.prepare('INSERT INTO workspace_state (wid, globals) VALUES (?, ?)').run(id, JSON.stringify({ values: [] }));
+    });
+    return { id, name: name || 'Workspace' };
   }
   renameWorkspace(id, name) {
-    const w = this.meta.workspaces.find((x) => x.id === id);
-    if (w) {
-      w.name = name;
-      writeJson(this.metaFile, this.meta);
-    }
-    return w;
+    this.db.prepare('UPDATE workspaces SET name = ?, updated = ? WHERE id = ?').run(name, Date.now(), id);
+    return this.listWorkspaces().find((w) => w.id === id);
   }
   deleteWorkspace(id) {
-    if (this.meta.workspaces.length <= 1) throw new Error('Cannot delete the last workspace');
-    this.meta.workspaces = this.meta.workspaces.filter((x) => x.id !== id);
-    writeJson(this.metaFile, this.meta);
+    if (this.listWorkspaces().length <= 1) throw new Error('Cannot delete the last workspace');
+    this.tx(() => {
+      this.db.prepare('DELETE FROM workspaces WHERE id = ?').run(id);
+      this.db.prepare('DELETE FROM changes WHERE wid = ?').run(id);
+    });
     this.cache.delete(id);
-    fs.rmSync(path.join(this.dir, 'workspaces', id), { recursive: true, force: true });
+    this.jars.delete(id);
   }
   hasWorkspace(id) {
-    return this.meta.workspaces.some((w) => w.id === id);
+    return !!this.db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(id);
   }
 
-  wsDir(wid) {
-    if (!/^[\w-]+$/.test(wid)) throw new Error('bad workspace id');
-    return path.join(this.dir, 'workspaces', wid);
-  }
-
+  /** In-memory state of a workspace. Mutate it and call saveWs(), or use put/remove. */
   ws(wid) {
     if (!this.hasWorkspace(wid)) throw Object.assign(new Error('Workspace not found'), { status: 404 });
     if (!this.cache.has(wid)) {
-      const st = readJson(path.join(this.wsDir(wid), 'state.json'), {});
-      for (const k of KINDS) st[k] ??= [];
-      st.globals ??= { values: [] };
-      st.collectionOrder ??= null;
-      if (!st.environments.length && !st._seeded) {
-        st.environments.push(newEnvironment('Local', [{ id: uid(), key: 'baseUrl', value: 'http://localhost:4000', enabled: true, type: 'default' }]));
-        st._seeded = true;
+      const st = {};
+      for (const k of KINDS) st[k] = [];
+      for (const r of this.db.prepare('SELECT kind, id, data FROM documents WHERE wid = ? ORDER BY position').all(wid)) {
+        if (!st[r.kind]) continue;
+        st[r.kind].push(this.dec(r.data));
+        this.written.set(`${wid}|${r.kind}|${r.id}`, r.data);
+      }
+      const s = this.db.prepare('SELECT globals, extra FROM workspace_state WHERE wid = ?').get(wid);
+      st.globals = s ? this.dec(s.globals) : { values: [] };
+      const extra = s ? JSON.parse(s.extra) : {};
+      if (!st.environments.length && !extra.seeded) {
+        const env = newEnvironment('Local', [{ id: uid(), key: 'baseUrl', value: 'http://localhost:4000', enabled: true, type: 'default' }]);
+        st.environments.push(env);
+        this.tx(() => {
+          this.writeDoc(wid, 'environments', env, 0);
+          this.db.prepare("UPDATE workspace_state SET extra = json_set(extra, '$.seeded', json('true')) WHERE wid = ?").run(wid);
+        });
       }
       this.cache.set(wid, st);
     }
     return this.cache.get(wid);
   }
 
+  writeDoc(wid, kind, obj, position) {
+    const data = this.enc(obj);
+    const key = `${wid}|${kind}|${obj.id}`;
+    const now = Date.now();
+    const prev = this.written.get(key);
+    if (prev === data) {
+      this.db.prepare('UPDATE documents SET position = ? WHERE wid = ? AND kind = ? AND id = ? AND position != ?').run(position, wid, kind, obj.id, position);
+      return;
+    }
+    const row = this.db
+      .prepare(
+        `INSERT INTO documents (wid, kind, id, position, data, rev, updated) VALUES (?, ?, ?, ?, ?, 1, ?)
+         ON CONFLICT(wid, kind, id) DO UPDATE SET data = excluded.data, position = excluded.position, rev = rev + 1, updated = excluded.updated
+         RETURNING rev`
+      )
+      .get(wid, kind, obj.id, position, data, now);
+    this.db.prepare('INSERT INTO changes (wid, kind, id, op, rev, ts) VALUES (?, ?, ?, ?, ?, ?)').run(wid, kind, obj.id, 'put', row.rev, now);
+    this.written.set(key, data);
+  }
+
+  /** Persists the whole in-memory workspace (only rows that changed are written), atomically. */
   saveWs(wid) {
-    writeJson(path.join(this.wsDir(wid), 'state.json'), this.ws(wid));
+    const st = this.ws(wid);
+    this.tx(() => {
+      for (const kind of KINDS) {
+        const ids = new Set();
+        st[kind].forEach((obj, i) => {
+          ids.add(obj.id);
+          this.writeDoc(wid, kind, obj, i);
+        });
+        for (const r of this.db.prepare('SELECT id FROM documents WHERE wid = ? AND kind = ?').all(wid, kind)) if (!ids.has(r.id)) this.deleteDoc(wid, kind, r.id);
+      }
+      this.db.prepare('UPDATE workspace_state SET globals = ? WHERE wid = ?').run(this.enc(st.globals), wid);
+    });
+  }
+
+  deleteDoc(wid, kind, id) {
+    const r = this.db.prepare('DELETE FROM documents WHERE wid = ? AND kind = ? AND id = ? RETURNING rev').get(wid, kind, id);
+    if (r) this.db.prepare('INSERT INTO changes (wid, kind, id, op, rev, ts) VALUES (?, ?, ?, ?, ?, ?)').run(wid, kind, id, 'delete', r.rev + 1, Date.now());
+    this.written.delete(`${wid}|${kind}|${id}`);
   }
 
   list(wid, kind) {
     return this.ws(wid)[kind];
   }
   get(wid, kind, id) {
-    return this.ws(wid)[kind].find((x) => x.id === id) || null;
+    return this.ws(wid)[kind]?.find((x) => x.id === id) || null;
   }
   put(wid, kind, obj) {
     if (!KINDS.includes(kind)) throw new Error('bad kind');
     const arr = this.ws(wid)[kind];
-    const i = arr.findIndex((x) => x.id === obj.id);
+    let i = arr.findIndex((x) => x.id === obj.id);
     if (i >= 0) arr[i] = obj;
-    else arr.push(obj);
-    this.saveWs(wid);
+    else i = arr.push(obj) - 1;
+    this.tx(() => this.writeDoc(wid, kind, obj, i));
     return obj;
   }
   remove(wid, kind, id) {
     const st = this.ws(wid);
     st[kind] = st[kind].filter((x) => x.id !== id);
-    this.saveWs(wid);
+    this.tx(() => this.deleteDoc(wid, kind, id));
   }
   reorder(wid, kind, ids) {
     const st = this.ws(wid);
@@ -131,42 +297,51 @@ export class Store {
     const out = ids.map((id) => map.get(id)).filter(Boolean);
     for (const x of st[kind]) if (!ids.includes(x.id)) out.push(x);
     st[kind] = out;
-    this.saveWs(wid);
+    this.tx(() => out.forEach((obj, i) => this.writeDoc(wid, kind, obj, i)));
   }
   setGlobals(wid, values) {
-    this.ws(wid).globals = { values };
-    this.saveWs(wid);
+    const st = this.ws(wid);
+    st.globals = { values };
+    this.db.prepare('UPDATE workspace_state SET globals = ? WHERE wid = ?').run(this.enc(st.globals), wid);
+  }
+
+  /** Changes since a sequence number (for sync). */
+  changesSince(wid, seq = 0) {
+    return this.db.prepare('SELECT seq, kind, id, op, rev, ts FROM changes WHERE wid = ? AND seq > ? ORDER BY seq').all(wid, seq);
   }
 
   // ---- history ----
-  historyFile(wid) {
-    return path.join(this.wsDir(wid), 'history.json');
-  }
   history(wid) {
-    return readJson(this.historyFile(wid), []);
+    this.ws(wid);
+    return this.db.prepare('SELECT data FROM history WHERE wid = ? ORDER BY ts DESC LIMIT ?').all(wid, HISTORY_CAP).map((r) => this.dec(r.data));
   }
   addHistory(wid, entry) {
     if (!this.settings.historyEnabled) return;
-    const h = this.history(wid);
-    h.unshift(entry);
-    writeJson(this.historyFile(wid), h.slice(0, HISTORY_CAP));
+    this.tx(() => {
+      this.db.prepare('INSERT OR REPLACE INTO history (id, wid, ts, data) VALUES (?, ?, ?, ?)').run(entry.id, wid, entry.ts, this.enc(entry));
+      this.db
+        .prepare('DELETE FROM history WHERE wid = ? AND id NOT IN (SELECT id FROM history WHERE wid = ? ORDER BY ts DESC LIMIT ?)')
+        .run(wid, wid, HISTORY_CAP);
+    });
   }
   deleteHistory(wid, id) {
-    writeJson(this.historyFile(wid), id ? this.history(wid).filter((x) => x.id !== id) : []);
+    if (id) this.db.prepare('DELETE FROM history WHERE wid = ? AND id = ?').run(wid, id);
+    else this.db.prepare('DELETE FROM history WHERE wid = ?').run(wid);
   }
 
   // ---- per-request response history ----
-  responsesFile(wid, reqId) {
-    if (!/^[\w-]{1,100}$/.test(reqId)) return null;
-    return path.join(this.wsDir(wid), 'responses', reqId + '.json');
+  validReqId(reqId) {
+    return typeof reqId === 'string' && /^[\w-]{1,100}$/.test(reqId);
   }
   responses(wid, reqId) {
-    const f = this.responsesFile(wid, reqId);
-    return f ? readJson(f, []) : [];
+    if (!this.validReqId(reqId)) return [];
+    return this.db
+      .prepare('SELECT data FROM responses WHERE wid = ? AND req_id = ? ORDER BY ts DESC LIMIT ?')
+      .all(wid, reqId, RESPONSE_CAP)
+      .map((r) => this.dec(r.data));
   }
   addResponse(wid, reqId, result) {
-    const f = this.responsesFile(wid, reqId);
-    if (!f || (!result.response && !result.error)) return null;
+    if (!this.validReqId(reqId) || (!result.response && !result.error)) return null;
     const MAX = 2 * 1024 * 1024;
     const r = structuredClone(result);
     if (r.response?.bodyBase64?.length > MAX) {
@@ -174,21 +349,25 @@ export class Store {
       r.response.truncated = true;
     }
     const entry = { id: uid(), ts: Date.now(), result: r };
-    writeJson(f, [entry, ...this.responses(wid, reqId)].slice(0, RESPONSE_CAP));
+    this.tx(() => {
+      this.db.prepare('INSERT INTO responses (id, wid, req_id, ts, data) VALUES (?, ?, ?, ?, ?)').run(entry.id, wid, reqId, entry.ts, this.enc(entry));
+      this.db
+        .prepare('DELETE FROM responses WHERE wid = ? AND req_id = ? AND id NOT IN (SELECT id FROM responses WHERE wid = ? AND req_id = ? ORDER BY ts DESC LIMIT ?)')
+        .run(wid, reqId, wid, reqId, RESPONSE_CAP);
+    });
     return entry;
   }
   clearResponses(wid, reqId) {
-    const f = this.responsesFile(wid, reqId);
-    if (f) fs.rmSync(f, { force: true });
+    if (this.validReqId(reqId)) this.db.prepare('DELETE FROM responses WHERE wid = ? AND req_id = ?').run(wid, reqId);
   }
 
   // ---- cookies ----
   jar(wid) {
     if (!this.jars.has(wid)) {
-      const data = readJson(path.join(this.wsDir(wid), 'cookies.json'), null);
+      const row = this.db.prepare('SELECT data FROM cookies WHERE wid = ?').get(wid);
       let jar;
       try {
-        jar = data ? CookieJar.deserializeSync(data) : new CookieJar();
+        jar = row ? CookieJar.deserializeSync(JSON.parse(this.cipher.decrypt(row.data))) : new CookieJar();
       } catch {
         jar = new CookieJar();
       }
@@ -197,28 +376,86 @@ export class Store {
     return this.jars.get(wid);
   }
   saveJar(wid) {
-    writeJson(path.join(this.wsDir(wid), 'cookies.json'), this.jar(wid).serializeSync());
+    if (!this.hasWorkspace(wid)) return;
+    const data = this.cipher.encrypt(JSON.stringify(this.jar(wid).serializeSync()));
+    this.db.prepare('INSERT INTO cookies (wid, data) VALUES (?, ?) ON CONFLICT(wid) DO UPDATE SET data = excluded.data').run(wid, data);
   }
 
   // ---- settings ----
+  readSetting(key) {
+    const r = this.db.prepare('SELECT data FROM settings WHERE key = ?').get(key);
+    return r ? this.dec(r.data) : null;
+  }
+  writeSetting(key, value) {
+    this.db.prepare('INSERT INTO settings (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data').run(key, this.enc(value));
+  }
   updateSettings(patch) {
     this.settings = { ...this.settings, ...patch };
-    writeJson(this.settingsFile, this.settings);
+    this.writeSetting('app', this.settings);
     return this.settings;
   }
 
-  // ---- uploaded files (form-data files, binary bodies, certificates) ----
+  // ---- uploaded files (form-data files, binary bodies, certificates): bytes on disk, metadata in the DB ----
   saveFile(name, buffer, contentType) {
     const id = uid();
-    fs.writeFileSync(path.join(this.dir, 'files', id), buffer);
-    writeJson(path.join(this.dir, 'files', id + '.json'), { id, name, size: buffer.length, contentType: contentType || 'application/octet-stream' });
+    const tmp = path.join(this.dir, 'files', id + '.tmp');
+    fs.writeFileSync(tmp, buffer);
+    fs.renameSync(tmp, path.join(this.dir, 'files', id));
+    this.db.prepare('INSERT INTO files (id, name, size, content_type, created) VALUES (?, ?, ?, ?, ?)').run(id, name, buffer.length, contentType || 'application/octet-stream', Date.now());
     return { id, name, size: buffer.length };
   }
   readFile(id) {
     if (!id || !/^[\w-]+$/.test(id)) return null;
     const p = path.join(this.dir, 'files', id);
     if (!fs.existsSync(p)) return null;
-    const meta = readJson(p + '.json', { name: id });
-    return { ...meta, buffer: fs.readFileSync(p) };
+    const m = this.db.prepare('SELECT name, size, content_type FROM files WHERE id = ?').get(id);
+    return { id, name: m?.name || id, size: m?.size, contentType: m?.content_type || 'application/octet-stream', buffer: fs.readFileSync(p) };
+  }
+
+  // ---- one-time import of the JSON layout used by v0.1/v0.2 ----
+  importLegacyJson() {
+    const dir = this.dir;
+    const read = (f, fb) => {
+      try {
+        return JSON.parse(fs.readFileSync(f, 'utf8'));
+      } catch {
+        return fb;
+      }
+    };
+    const meta = read(path.join(dir, 'workspaces.json'), null);
+    if (!meta?.workspaces?.length) return false;
+    this.tx(() => {
+      for (const w of meta.workspaces) {
+        this.createWorkspace(w.name, w.id);
+        const wd = path.join(dir, 'workspaces', w.id);
+        const st = read(path.join(wd, 'state.json'), {});
+        for (const kind of KINDS) (st[kind] || []).forEach((obj, i) => this.writeDoc(w.id, kind, obj, i));
+        this.db.prepare('UPDATE workspace_state SET globals = ?, extra = ? WHERE wid = ?').run(this.enc(st.globals || { values: [] }), JSON.stringify({ seeded: !!st._seeded || (st.environments || []).length > 0 }), w.id);
+        for (const h of read(path.join(wd, 'history.json'), []).slice(0, HISTORY_CAP))
+          this.db.prepare('INSERT OR IGNORE INTO history (id, wid, ts, data) VALUES (?, ?, ?, ?)').run(h.id || uid(), w.id, h.ts || 0, this.enc(h));
+        const rd = path.join(wd, 'responses');
+        if (fs.existsSync(rd))
+          for (const f of fs.readdirSync(rd).filter((x) => x.endsWith('.json'))) {
+            const reqId = f.slice(0, -5);
+            for (const e of read(path.join(rd, f), []))
+              this.db.prepare('INSERT OR IGNORE INTO responses (id, wid, req_id, ts, data) VALUES (?, ?, ?, ?, ?)').run(e.id, w.id, reqId, e.ts, this.enc(e));
+          }
+        const cookies = read(path.join(wd, 'cookies.json'), null);
+        if (cookies) this.db.prepare('INSERT OR REPLACE INTO cookies (wid, data) VALUES (?, ?)').run(w.id, this.cipher.encrypt(JSON.stringify(cookies)));
+      }
+      const settings = read(path.join(dir, 'settings.json'), null);
+      if (settings) this.writeSetting('app', settings);
+      const fd = path.join(dir, 'files');
+      for (const f of fs.readdirSync(fd).filter((x) => x.endsWith('.json'))) {
+        const m = read(path.join(fd, f), null);
+        if (m?.id) this.db.prepare('INSERT OR IGNORE INTO files (id, name, size, content_type, created) VALUES (?, ?, ?, ?, ?)').run(m.id, m.name || m.id, m.size || 0, m.contentType || 'application/octet-stream', Date.now());
+      }
+    });
+    // keep the old files, out of the way
+    const bak = path.join(dir, `legacy-json-${Date.now()}`);
+    fs.mkdirSync(bak);
+    for (const f of ['workspaces.json', 'settings.json', 'workspaces']) if (fs.existsSync(path.join(dir, f))) fs.renameSync(path.join(dir, f), path.join(bak, f));
+    console.log(`Imported legacy JSON data into ${this.dbFile}; originals kept in ${bak}`);
+    return true;
   }
 }

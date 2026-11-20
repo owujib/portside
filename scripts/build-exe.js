@@ -1,5 +1,5 @@
 // Builds release/Dispatch.exe: a Node single executable with the server and UI embedded.
-//   node scripts/build-exe.js [--skip-ui]
+//   node scripts/build-exe.js [--skip-ui] [--out release/Other.exe]
 // Steps: build UI -> bundle desktop/main.js (+server) with esbuild -> SEA blob with UI assets
 //        -> copy node.exe, set icon/version info -> inject blob -> mark as GUI app (no console window).
 import fs from 'node:fs';
@@ -16,7 +16,8 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const work = path.join(root, 'build', 'exe');
 const outDir = path.join(root, 'release');
 const exeName = process.platform === 'win32' ? 'Dispatch.exe' : 'Dispatch';
-const out = path.join(outDir, exeName);
+const outArg = process.argv.indexOf('--out');
+const out = outArg > 0 ? path.resolve(root, process.argv[outArg + 1]) : path.join(outDir, exeName);
 const step = (m) => console.log(`\x1b[38;5;209m▸\x1b[0m ${m}`);
 
 function sh(cmd, args) {
@@ -38,7 +39,7 @@ if (!fs.existsSync(path.join(root, 'build', 'icon.ico'))) sh('node', ['scripts/m
 // 2. bundle the desktop entry + server into one CommonJS file
 step('Bundling server');
 await esbuild.build({
-  entryPoints: [path.join(root, 'desktop', 'main.js')],
+  entryPoints: [path.join(root, 'desktop', 'entry.js')],
   outfile: path.join(work, 'app.cjs'),
   bundle: true,
   platform: 'node',
