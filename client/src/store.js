@@ -232,7 +232,18 @@ export const useStore = create((set, get) => ({
     get().persistTabs();
   },
   closeOtherTabs(id) {
-    for (const t of get().tabs) if (t.id !== id && !isDirty(t)) get().closeTab(t.id, true);
+    get().closeTabs(get().tabs.filter((t) => t.id !== id).map((t) => t.id));
+  },
+  /** Closes the given tabs; tabs with unsaved changes stay open unless force is set. */
+  closeTabs(ids, force = false) {
+    let kept = 0;
+    for (const id of ids) {
+      const t = get().tabs.find((x) => x.id === id);
+      if (!t) continue;
+      if (!force && isDirty(t)) kept++;
+      else get().closeTab(id, true);
+    }
+    if (kept) get().toast(`${kept} tab${kept > 1 ? 's' : ''} with unsaved changes kept open`);
   },
   moveTab(fromId, toId) {
     set((s) => {

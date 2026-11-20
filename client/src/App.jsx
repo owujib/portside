@@ -8,6 +8,7 @@ import Runner from './components/Runner.jsx';
 import { CollectionEditor, EnvironmentEditor, ExampleEditor, MockEditor, MonitorEditor } from './components/Editors.jsx';
 import Modals from './components/Modals.jsx';
 import ConsolePanel from './components/ConsolePanel.jsx';
+import WorkspaceSwitcher from './components/WorkspaceSwitcher.jsx';
 import { Icon, IconButton, Splitter, useMenu, Empty } from './components/ui.jsx';
 
 function TabContent() {
@@ -67,6 +68,7 @@ function Header() {
   const theme = useStore((s) => s.theme);
   const s = useStore.getState();
   const [openMenu, menu] = useMenu();
+  const [wsAnchor, setWsAnchor] = useState(null);
   const ws = workspaces.find((w) => w.id === wid);
   return (
     <header className="header">
@@ -80,20 +82,10 @@ function Header() {
         <button className="hdr-link" onClick={() => useStore.setState({ activeTabId: null })}>
           Home
         </button>
-        <button
-          className="hdr-link"
-          onClick={(e) =>
-            openMenu(e.currentTarget, [
-              { header: 'Workspaces' },
-              ...workspaces.map((w) => ({ label: w.name, checked: w.id === wid, onClick: () => w.id !== wid && s.loadWorkspace(w.id) })),
-              { divider: true },
-              { label: 'Create workspace…', onClick: () => s.openModal({ type: 'workspaces' }) },
-              { label: 'Manage workspaces…', onClick: () => s.openModal({ type: 'workspaces' }) },
-            ])
-          }
-        >
+        <button className={`hdr-link ${wsAnchor ? 'open' : ''}`} aria-haspopup="dialog" aria-expanded={!!wsAnchor} onClick={(e) => setWsAnchor(wsAnchor ? null : e.currentTarget)}>
           Workspaces <Icon name="chevronDown" size={11} />
         </button>
+        {wsAnchor && <WorkspaceSwitcher anchor={wsAnchor} onClose={() => setWsAnchor(null)} />}
       </div>
       <button className="hdr-search" onClick={() => s.openModal({ type: 'search' })}>
         <Icon name="search" size={13} />

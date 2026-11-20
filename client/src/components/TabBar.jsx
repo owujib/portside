@@ -16,6 +16,9 @@ export default function TabBar() {
   const activeTabId = useStore((s) => s.activeTabId);
   const collections = useStore((s) => s.collections);
   const s = useStore.getState();
+  const allIds = () => useStore.getState().tabs.map((x) => x.id);
+  const idsBefore = (id) => allIds().slice(0, allIds().indexOf(id));
+  const idsAfter = (id) => allIds().slice(allIds().indexOf(id) + 1);
   const [openMenu, menu] = useMenu();
   const [dragId, setDragId] = useState(null);
 
@@ -55,9 +58,13 @@ export default function TabBar() {
                   },
                   { label: 'Revert changes', onClick: () => s.revertTab(t.id), disabled: !dirty },
                   { divider: true },
-                  { label: 'Close', onClick: () => s.closeTab(t.id), hint: 'Ctrl+W' },
+                  { label: 'Close tab', onClick: () => s.closeTab(t.id), hint: 'Ctrl+W' },
+                  { label: 'Force close tab', onClick: () => s.closeTab(t.id, true), disabled: !dirty },
                   { label: 'Close other tabs', onClick: () => s.closeOtherTabs(t.id) },
-                  { label: 'Force close all tabs', danger: true, onClick: () => useStore.getState().tabs.forEach((x) => s.closeTab(x.id, true)) },
+                  { label: 'Close tabs to the left', onClick: () => s.closeTabs(idsBefore(t.id)), disabled: !idsBefore(t.id).length },
+                  { label: 'Close tabs to the right', onClick: () => s.closeTabs(idsAfter(t.id)), disabled: !idsAfter(t.id).length },
+                  { label: 'Close all tabs', onClick: () => s.closeTabs(allIds()) },
+                  { label: 'Force close all tabs', danger: true, onClick: () => s.closeTabs(allIds(), true) },
                 ]);
               }}
               title={t.kind === 'request' ? `${t.draft.method} ${t.draft.url}` : tabTitle(t)}
