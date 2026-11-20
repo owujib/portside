@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0 — desktop app (2026-11-20)
+
+- `Dispatch.exe`: single-file Windows app (`npm run build:exe`) with the server and UI embedded, its own app window, free-port startup, single instance, portable mode and logging
+- App icon and web app manifest
+- Browser-only libraries moved to dev dependencies (smaller server install)
+
 ## v0.1.0 — first local release (2026-11-20)
 
 First launchable version of Dispatch, a self-hosted, local-only API client in the spirit of Postman. No cloud, no account; data lives in `./data`.

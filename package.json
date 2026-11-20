@@ -1,6 +1,6 @@
 {
   "name": "dispatch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Self-hosted API client (Postman alternative) - local only, no cloud",
   "private": true,
   "type": "module",
@@ -9,6 +9,7 @@
   },
   "scripts": {
     "launch": "node scripts/launch.js",
+    "build:exe": "node scripts/build-exe.js",
     "dev": "concurrently -k -n server,client -c blue,magenta \"node --watch-path=server --watch-path=shared server/index.js\" \"vite --config client/vite.config.js\"",
     "build": "vite build --config client/vite.config.js",
     "start": "node server/index.js",
@@ -16,6 +17,22 @@
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
+    "ajv": "^8.20.0",
+    "aws4": "^1.13.2",
+    "chai": "^6.3.0",
+    "crypto-js": "^4.2.0",
+    "csv-parse": "^7.0.3",
+    "express": "^5.3.0",
+    "fast-xml-parser": "^5.12.1",
+    "handlebars": "^4.7.10",
+    "http-proxy-agent": "^9.1.0",
+    "https-proxy-agent": "^9.1.0",
+    "js-yaml": "^5.5.0",
+    "lodash": "^4.18.1",
+    "tough-cookie": "^6.1.0",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
     "@codemirror/lang-html": "^6.4.12",
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-json": "^6.0.2",
@@ -25,34 +42,22 @@
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@uiw/react-codemirror": "^4.25.12",
-    "ajv": "^8.20.0",
-    "aws4": "^1.13.2",
-    "chai": "^6.3.0",
-    "crypto-js": "^4.2.0",
-    "csv-parse": "^7.0.3",
-    "dompurify": "^3.4.18",
-    "express": "^5.3.0",
-    "fast-xml-parser": "^5.12.1",
-    "graphql": "^17.1.0",
-    "handlebars": "^4.7.10",
-    "http-proxy-agent": "^9.1.0",
-    "https-proxy-agent": "^9.1.0",
-    "js-yaml": "^5.5.0",
-    "lodash": "^4.18.1",
-    "marked": "^18.2.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tough-cookie": "^6.1.0",
-    "ws": "^8.23.0",
-    "zustand": "^5.1.0"
-  },
-  "devDependencies": {
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.0.7",
-    "vite": "^8.3.8"
+    "dompurify": "^3.4.18",
+    "esbuild": "^0.28.2",
+    "graphql": "^17.1.0",
+    "marked": "^18.2.1",
+    "postject": "^1.0.0-alpha.6",
+    "rcedit": "^5.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.3.8",
+    "zustand": "^5.1.0"
   },
   "engines": {
     "node": ">=20"
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "author": "Dispatch"
 }

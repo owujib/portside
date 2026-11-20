@@ -28,6 +28,21 @@ Development (hot reload for UI and server):
 npm run dev        # UI on http://localhost:5173, API on :4000
 ```
 
+### Desktop app (Dispatch.exe)
+
+Build a single `Dispatch.exe` you can double-click, with no browser tab, terminal or install:
+
+```bash
+npm run build:exe      # -> release/Dispatch.exe
+```
+
+- Opens in its own window (Microsoft Edge "app mode", built into Windows 10/11; Chrome or Brave also work). Closing the window quits Dispatch.
+- The server and UI are inside the exe, which picks a free local port each time, so it never clashes with other apps. Launching it again opens another window on the running instance.
+- Data: `%APPDATA%Dispatchdata`. **Portable mode:** create a folder named `Dispatch Data` next to the exe and everything is stored there instead (handy on a USB stick).
+- Logs: `%LOCALAPPDATA%Dispatchlogsdispatch.log`.
+- The exe is about 90 MB because it carries its own Node.js runtime, so it needs nothing else installed.
+- It is not code-signed, so Windows SmartScreen may say "Windows protected your PC" the first time: click **More info → Run anyway**.
+
 Environment variables:
 
 | Variable | Default | Purpose |

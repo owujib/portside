@@ -3,3 +3,5 @@ client/dist/
 data/
 *.tmp
 .DS_Store
+release/
+build/exe/

@@ -17,6 +17,15 @@ import { fetchOAuth2Token, pkcePair } from './auth.js';
 import { uid } from '../shared/model.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const VERSION =
+  process.env.DISPATCH_VERSION_INFO ||
+  (() => {
+    try {
+      return JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8')).version;
+    } catch {
+      return 'dev';
+    }
+  })();
 const PORT = Number(process.env.PORT) || 4000;
 const HOST = process.env.HOST || '127.0.0.1';
 const BASIC = process.env.DISPATCH_AUTH || ''; // "user:pass" to require HTTP basic auth
@@ -368,10 +377,10 @@ app.get('/oauth/callback', (req, res) => {
 </script></body>`);
 });
 
-app.get('/api/health', (req, res) => res.json({ ok: true, version: '0.1.0' }));
+app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION }));
 
 // ---------------- UI ----------------
-const dist = path.resolve(__dirname, '../client/dist');
+const dist = process.env.DISPATCH_DIST || path.resolve(__dirname, '../client/dist');
 if (fs.existsSync(dist)) {
   app.use(express.static(dist));
   app.use((req, res, next) => {
@@ -383,17 +392,30 @@ if (fs.existsSync(dist)) {
 }
 
 const server = http.createServer(app);
-server.on('error', (e) => {
-  if (e.code === 'EADDRINUSE') {
-    console.error(`Port ${PORT} is already in use (is Dispatch already running?). Stop the other process or start with another port, e.g. PORT=4001.`);
-    process.exit(1);
-  }
-  throw e;
-});
 attachWsRelay(server, store);
-server.listen(PORT, HOST, () => {
-  monitors.start();
-  console.log(`Dispatch running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}  (data: ${store.dir})`);
-  if (!['127.0.0.1', 'localhost', '::1'].includes(HOST) && !BASIC)
-    console.warn('WARNING: listening on a non-loopback address without DISPATCH_AUTH. Anyone who can reach this port can send requests and run scripts as this machine.');
+
+/** Resolves with the actual port once listening (PORT=0 lets the OS pick a free one, used by the desktop app). */
+export const ready = new Promise((resolve, reject) => {
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE' && !process.env.DISPATCH_EMBEDDED) {
+      console.error(`Port ${PORT} is already in use (is Dispatch already running?). Stop the other process or start with another port, e.g. PORT=4001.`);
+      process.exit(1);
+    }
+    reject(e);
+  });
+  server.listen(process.env.PORT === '0' ? 0 : PORT, HOST, () => {
+    const port = server.address().port;
+    monitors.start();
+    console.log(`Dispatch running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${port}  (data: ${store.dir})`);
+    if (!['127.0.0.1', 'localhost', '::1'].includes(HOST) && !BASIC)
+      console.warn('WARNING: listening on a non-loopback address without DISPATCH_AUTH. Anyone who can reach this port can send requests and run scripts as this machine.');
+    resolve(port);
+  });
 });
+
+export function shutdown() {
+  return new Promise((resolve) => {
+    server.closeAllConnections?.();
+    server.close(() => resolve());
+  });
+}
