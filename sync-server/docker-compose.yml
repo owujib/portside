@@ -1,0 +1,16 @@
+# docker compose up -d
+# Then in Dispatch: Settings > Sync > server http://<this-host>:4800 and create the first account.
+# For anything beyond a trusted LAN, put a TLS reverse proxy (Caddy, nginx, Traefik) in front.
+services:
+  dispatch-sync:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "4800:4800"
+    environment:
+      # required for the first-run setup when set; change it, or remove it on a private network
+      SYNC_SETUP_TOKEN: change-me
+    volumes:
+      - dispatch-sync-data:/data
+volumes:
+  dispatch-sync-data:

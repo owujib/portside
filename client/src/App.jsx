@@ -154,11 +154,46 @@ function StatusBar() {
         <Icon name="lock" size={12} /> Vault
       </button>
       <div className="spacer" />
-      <span className="status-note">Local only · no cloud sync</span>
+      <SyncIndicator />
       <button className="status-btn" onClick={() => s.openModal({ type: 'shortcuts' })}>
         Shortcuts
       </button>
     </footer>
+  );
+}
+
+/** Sync state of the current workspace. Polls while the workspace is linked (auto-sync runs in the local server). */
+function SyncIndicator() {
+  const sync = useStore((s) => s.sync);
+  const linked = !!sync?.link;
+  useEffect(() => {
+    if (!linked) return;
+    const t = setInterval(() => document.visibilityState === 'visible' && useStore.getState().loadSync(), 8000);
+    return () => clearInterval(t);
+  }, [linked]);
+  const open = () => useStore.getState().openModal({ type: 'sync' });
+  if (!linked)
+    return (
+      <button className="status-btn" onClick={open} title="Everything is stored on this computer. Click to set up optional self-hosted sync.">
+        <Icon name="lock" size={12} /> Local only
+      </button>
+    );
+  const l = sync.link;
+  const [cls, text] = sync.conflicts.length
+    ? ['bad', `${sync.conflicts.length} sync conflict${sync.conflicts.length > 1 ? 's' : ''}`]
+    : !sync.account || sync.expired
+      ? ['bad', 'Sync: signed out']
+      : l.lastError
+        ? ['bad', 'Sync failed']
+        : sync.syncing
+          ? ['', 'Syncing…']
+          : sync.pending.length && l.role !== 'viewer'
+            ? ['', `${sync.pending.length} change${sync.pending.length > 1 ? 's' : ''} not synced`]
+            : ['ok', 'Synced'];
+  return (
+    <button className={`status-btn sync-status ${cls}`} onClick={open} title={`${l.remoteName} on ${l.server}${l.lastError ? '\n' + l.lastError : ''}${l.auto ? '\nAutomatic sync on' : ''}`}>
+      <Icon name="cloud" size={12} /> {text}
+    </button>
   );
 }
 

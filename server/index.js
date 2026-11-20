@@ -18,6 +18,7 @@ import { exportPostmanCollection, exportPostmanEnvironment } from './convert/pos
 import { fetchOAuth2Token, pkcePair } from './auth.js';
 import { uid } from '../shared/model.js';
 import { createGuard } from './guard.js';
+import { SyncEngine } from './sync/engine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VERSION =
@@ -35,6 +36,9 @@ const BASIC = process.env.DISPATCH_AUTH || ''; // "user:pass" to require HTTP ba
 
 const store = new Store();
 const monitors = new MonitorScheduler(store);
+// optional sync add-on: idle unless the user connects to a sync server and links a workspace
+const sync = new SyncEngine(store);
+sync.startAuto();
 const app = express();
 const inflight = new Map(); // execId -> AbortController
 
@@ -451,6 +455,35 @@ app.get('/oauth/callback', (req, res) => {
 </script></body>`);
 });
 
+// ---------------- optional sync (self-hosted sync server, see docs/SYNC.md) ----------------
+app.get('/api/sync', (req, res) => res.json({ account: sync.publicAccount(), expired: !!store.readSetting('syncAccount')?.data && !sync.account() }));
+app.post('/api/sync/probe', wrap(async (req, res) => res.json(await sync.probe(String(req.body?.server || '')))));
+app.post('/api/sync/connect', wrap(async (req, res) => res.json(await sync.connect(req.body || {}))));
+app.post('/api/sync/disconnect', wrap(async (req, res) => (await sync.disconnect(), res.json({ ok: true }))));
+app.get('/api/sync/workspaces', wrap(async (req, res) => {
+  const links = store.syncLinks();
+  const list = await sync.remote('GET', '/workspaces');
+  res.json(list.map((w) => ({ ...w, linkedHere: links.find((l) => l.remoteId === w.id)?.wid || null })));
+}));
+app.post('/api/sync/clone', wrap(async (req, res) => res.json(await sync.cloneWorkspace(String(req.body?.remoteId || '')))));
+// organization, team and sharing management is passed through to the sync server with the stored token
+const REMOTE_PATHS = /^\/(me(\/password)?|workspaces(\/[\w-]+(\/(access|history|docs\/\w+\/[^/]+\/revisions\/\d+))?)?|orgs\/[\w-]+(\/(members|teams)(\/[\w-]+)?)?|teams\/[\w-]+(\/members\/[\w-]+)?)$/;
+app.use('/api/sync/remote', wrap(async (req, res) => {
+  if (!REMOTE_PATHS.test(req.path)) return res.status(404).json({ error: 'Not a sync server path' });
+  const q = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+  const out = await sync.remote(req.method, req.path + q, ['POST', 'PUT', 'PATCH'].includes(req.method) ? req.body || {} : undefined);
+  if (req.path === '/me' && req.method === 'GET') await sync.refreshMe().catch(() => {});
+  res.json(out);
+}));
+app.get('/api/ws/:wid/sync', wrap((req, res) => {
+  store.ws(req.params.wid);
+  res.json(sync.status(req.params.wid));
+}));
+app.post('/api/ws/:wid/sync/link', wrap(async (req, res) => res.json(await sync.linkWorkspace(req.params.wid, req.body || {}))));
+app.delete('/api/ws/:wid/sync/link', wrap((req, res) => (sync.unlink(req.params.wid), res.json({ ok: true }))));
+app.put('/api/ws/:wid/sync/settings', wrap((req, res) => res.json(sync.settings(req.params.wid, req.body || {}))));
+app.post('/api/ws/:wid/sync/now', wrap(async (req, res) => res.json(await sync.sync(req.params.wid, { reason: 'manual' }))));
+app.post('/api/ws/:wid/sync/resolve', wrap(async (req, res) => res.json(await sync.resolve(req.params.wid, req.body || {}))));
 
 // ---------------- UI ----------------
 const dist = process.env.DISPATCH_DIST || path.resolve(__dirname, '../client/dist');

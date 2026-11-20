@@ -47,6 +47,8 @@ const P = {
   book: 'M4 19.5A2.5 2.5 0 016.5 17H20V2H6.5A2.5 2.5 0 004 4.5v15zM4 19.5A2.5 2.5 0 006.5 22H20v-5',
   undo: 'M3 7v6h6M21 17a9 9 0 00-15-6.7L3 13',
   sidebar: 'M3 3h18v18H3zM9 3v18',
+  cloud: 'M18 10h-1.26A8 8 0 109 20h9a5 5 0 000-10z',
+  refresh: 'M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15',
 };
 
 export function Icon({ name, size = 14, className = '', style }) {

@@ -123,6 +123,7 @@ export const useStore = create((set, get) => ({
   consoleOpen: false,
   modal: null,
   toasts: [],
+  sync: null, // status of the optional sync for the current workspace (see components/SyncModal.jsx)
   expanded: LS.get('expanded', {}),
   theme: LS.get('theme', 'dark'),
 
@@ -139,6 +140,48 @@ export const useStore = create((set, get) => ({
     get().loadVaultKeys();
     await get().loadWorkspace(wid);
     set({ ready: true });
+  },
+
+  /** Sync status of the current workspace; reloads the workspace when a sync changed local data. */
+  async loadSync() {
+    const wid = get().wid;
+    if (!wid) return;
+    let st;
+    try {
+      st = await api.syncStatus(wid);
+    } catch {
+      return;
+    }
+    if (get().wid !== wid) return;
+    st.wid = wid;
+    const prev = get().sync;
+    set({ sync: st });
+    if (prev && prev.wid === wid && st.dataVersion !== prev.dataVersion) await get().reloadAfterSync();
+  },
+  async reloadAfterSync() {
+    const wid = get().wid;
+    get().flushTabs();
+    const st = await api.state(wid);
+    set({ collections: st.collections, environments: st.environments, globals: st.globals || { values: [] } });
+    get().resyncCleanTabs();
+  },
+  async afterSync(r) {
+    await get().loadSync();
+    if (r && (r.pulled || r.merged || r.deleted)) await get().reloadAfterSync();
+    return r;
+  },
+  async syncNow() {
+    const r = await api.syncNow(get().wid);
+    await get().afterSync(r);
+    const parts = [r.pulled && `${r.pulled} received`, r.merged && `${r.merged} merged`, r.pushed && `${r.pushed} sent`, r.deleted && `${r.deleted} deleted`].filter(Boolean);
+    get().toast(r.conflicts ? `${r.conflicts} conflict(s) need your choice` : parts.length ? 'Synced: ' + parts.join(', ') : 'Up to date', r.conflicts ? 'error' : 'success');
+    return r;
+  },
+  async resolveConflict(kind, id, choice) {
+    const r = await api.syncResolve(get().wid, { kind, id, choice });
+    await get().loadSync();
+    await get().reloadAfterSync();
+    return r;
   },
 
   async loadWorkspace(wid) {
@@ -159,8 +202,10 @@ export const useStore = create((set, get) => ({
       tabs,
       activeTabId: tabs.some((t) => t.id === tabsSaved.activeTabId) ? tabsSaved.activeTabId : tabs[0]?.id || null,
       activeEnvId: st.environments.some((e) => e.id === envId) ? envId : null,
+      sync: null,
     });
     get().resyncCleanTabs();
+    get().loadSync();
   },
 
   /** Tabs restored from localStorage without unsaved edits are refreshed from the server copy

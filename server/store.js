@@ -67,6 +67,12 @@ const MIGRATIONS = [
   },
   // 4: orphaned change-log rows from deleted workspaces
   `DELETE FROM changes WHERE wid NOT IN (SELECT id FROM workspaces);`,
+  // 5: optional sync (server/sync): which workspaces are linked to a sync server, and the last synced
+  //    copy of each document (the base for three-way merges). Both encrypted as whole records.
+  `CREATE TABLE IF NOT EXISTS sync_links (wid TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE, data TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS sync_base (wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, data TEXT, PRIMARY KEY (wid, kind, id));
+   CREATE TABLE IF NOT EXISTS sync_log (id INTEGER PRIMARY KEY AUTOINCREMENT, wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, ts INTEGER NOT NULL, data TEXT NOT NULL);
+   CREATE INDEX IF NOT EXISTS sync_log_wid ON sync_log (wid, id DESC);`,
 ];
 const RECORD_PREFIX = 'enc:v1:';
 
@@ -259,12 +265,12 @@ export class Store {
   listWorkspaces() {
     return this.db.prepare('SELECT id, name FROM workspaces ORDER BY position, created').all().map((r) => ({ id: r.id, name: r.name }));
   }
-  createWorkspace(name, id = uid()) {
+  createWorkspace(name, id = uid(), { seed = true } = {}) {
     const now = Date.now();
     const pos = this.db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM workspaces').get().p;
     this.tx(() => {
       this.db.prepare('INSERT INTO workspaces (id, name, position, created, updated) VALUES (?, ?, ?, ?, ?)').run(id, name || 'Workspace', pos, now, now);
-      this.db.prepare('INSERT INTO workspace_state (wid, globals) VALUES (?, ?)').run(id, JSON.stringify({ values: [] }));
+      this.db.prepare('INSERT INTO workspace_state (wid, globals, extra) VALUES (?, ?, ?)').run(id, JSON.stringify({ values: [] }), seed ? '{}' : '{"seeded":true}');
     });
     return { id, name: name || 'Workspace' };
   }
@@ -392,6 +398,51 @@ export class Store {
     const st = this.ws(wid);
     st.globals = { values };
     this.db.prepare('UPDATE workspace_state SET globals = ? WHERE wid = ?').run(this.enc(st.globals), wid);
+  }
+
+  // ---- sync add-on state (see server/sync/engine.js) ----
+  syncLink(wid) {
+    const r = this.db.prepare('SELECT data FROM sync_links WHERE wid = ?').get(wid);
+    return r ? this.decRecord(r.data) : null;
+  }
+  syncLinks() {
+    return this.db.prepare('SELECT wid, data FROM sync_links').all().map((r) => ({ wid: r.wid, ...this.decRecord(r.data) }));
+  }
+  setSyncLink(wid, link) {
+    if (!link) {
+      this.tx(() => {
+        this.db.prepare('DELETE FROM sync_links WHERE wid = ?').run(wid);
+        this.db.prepare('DELETE FROM sync_base WHERE wid = ?').run(wid);
+      });
+      return;
+    }
+    this.db.prepare('INSERT INTO sync_links (wid, data) VALUES (?, ?) ON CONFLICT(wid) DO UPDATE SET data = excluded.data').run(wid, this.encRecord(link));
+  }
+  syncBase(wid, kind, id) {
+    const r = this.db.prepare('SELECT rev, deleted, data FROM sync_base WHERE wid = ? AND kind = ? AND id = ?').get(wid, kind, id);
+    return r ? { rev: r.rev, deleted: !!r.deleted, data: r.data ? this.decRecord(r.data) : null } : null;
+  }
+  syncBases(wid) {
+    return this.db.prepare('SELECT kind, id, rev, deleted, data FROM sync_base WHERE wid = ?').all(wid).map((r) => ({ kind: r.kind, id: r.id, rev: r.rev, deleted: !!r.deleted, data: r.data ? this.decRecord(r.data) : null }));
+  }
+  setSyncBase(wid, kind, id, { rev, deleted = false, data = null }) {
+    this.db
+      .prepare('INSERT INTO sync_base (wid, kind, id, rev, deleted, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(wid, kind, id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, data = excluded.data')
+      .run(wid, kind, id, rev, deleted ? 1 : 0, deleted || data == null ? null : this.encRecord(data));
+  }
+  clearSyncBase(wid) {
+    this.db.prepare('DELETE FROM sync_base WHERE wid = ?').run(wid);
+  }
+  addSyncLog(wid, entry) {
+    this.db.prepare('INSERT INTO sync_log (wid, ts, data) VALUES (?, ?, ?)').run(wid, entry.ts || Date.now(), this.encRecord(entry));
+    this.db.prepare('DELETE FROM sync_log WHERE wid = ? AND id NOT IN (SELECT id FROM sync_log WHERE wid = ? ORDER BY id DESC LIMIT 100)').run(wid, wid);
+  }
+  syncLog(wid, limit = 30) {
+    return this.decRows(this.db.prepare('SELECT id, data FROM sync_log WHERE wid = ? ORDER BY id DESC LIMIT ?').all(wid, limit), 'sync log entry');
+  }
+  /** Highest change-log sequence number of a workspace (local edits since the last sync). */
+  lastChangeSeq(wid) {
+    return this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS s FROM changes WHERE wid = ?').get(wid).s;
   }
 
   /** Changes since a sequence number (for sync). */

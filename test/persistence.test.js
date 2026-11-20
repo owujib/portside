@@ -40,8 +40,8 @@ test('upgrading an older database keeps a backup and re-encrypts existing rows',
   s.db.prepare('INSERT INTO history (id, wid, ts, data) VALUES (?, ?, ?, ?)').run('old', wid, 5, JSON.stringify({ id: 'old', ts: 5, url: 'https://legacy.test/?k=OLD-PLAIN' }));
   s.close();
   const s2 = new Store(dir, { key });
-  assert.equal(s2.schemaVersion, 4);
-  assert.ok(s2.backupInfo().some((b) => b.kind === 'pre-v4'), 'backup taken before upgrading');
+  assert.equal(s2.schemaVersion, 5);
+  assert.ok(s2.backupInfo().some((b) => b.kind === 'pre-v5'), 'backup taken before upgrading');
   assert.equal(s2.history(wid).find((h) => h.id === 'old').url, 'https://legacy.test/?k=OLD-PLAIN');
   s2.close();
   assert.ok(!rawDb(dir).includes('OLD-PLAIN'));
