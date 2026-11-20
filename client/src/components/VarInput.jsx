@@ -65,14 +65,21 @@ export default function VarInput({ value = '', onChange, placeholder, className 
   const [hover, setHover] = useState(null); // {name, rect}
   const hideT = useRef(null);
   const showT = useRef(null);
+  const popRef = useRef(null);
   const keepOpen = () => clearTimeout(hideT.current);
   const scheduleHide = () => {
     clearTimeout(showT.current);
-    hideT.current = setTimeout(() => setHover(null), 250);
+    clearTimeout(hideT.current);
+    hideT.current = setTimeout(() => {
+      // don't close while the user is working inside the popup (typing a value, picking a scope)
+      if (popRef.current?.contains(document.activeElement)) return;
+      setHover(null);
+    }, 300);
   };
   useEffect(() => () => (clearTimeout(hideT.current), clearTimeout(showT.current)), []);
   const onMouseMove = (e) => {
-    if (!bd.current) return;
+    // events from the popup bubble here through the React portal; they are not over the input
+    if (!bd.current || !e.currentTarget.contains(e.target)) return;
     for (const el of bd.current.querySelectorAll('[data-var]')) {
       const r = el.getBoundingClientRect();
       if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2) {
@@ -191,7 +198,7 @@ export default function VarInput({ value = '', onChange, placeholder, className 
           onKeyDown?.(e);
         }}
       />
-      {hover && !sug && <VarPopover key={hover.name} name={hover.name} rect={hover.rect} onEnter={keepOpen} onLeave={scheduleHide} onClose={() => setHover(null)} />}
+      {hover && !sug && <VarPopover key={hover.name} popRef={popRef} name={hover.name} rect={hover.rect} onEnter={keepOpen} onLeave={scheduleHide} onClose={() => setHover(null)} />}
       {sug && options.length > 0 && (
         <ul className="var-suggest" style={{ left: sug.left || 0 }}>
           {options.map((o, i) => (
@@ -211,7 +218,18 @@ const measureCtx = typeof document !== 'undefined' ? document.createElement('can
 
 const SCOPE_ORDER = ['Environment', 'Collection', 'Global'];
 
-function VarPopover({ name, rect, onEnter, onLeave, onClose }) {
+function VarPopover({ name, rect, onEnter, onLeave, onClose, popRef }) {
+  // once the popup has focus it stays open until a click outside or Escape
+  useEffect(() => {
+    const down = (e) => popRef.current && !popRef.current.contains(e.target) && popRef.current.contains(document.activeElement) && onClose();
+    const key = (e) => e.key === 'Escape' && popRef.current?.contains(document.activeElement) && onClose();
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('mousedown', down);
+      document.removeEventListener('keydown', key);
+    };
+  }, [onClose, popRef]);
   const vars = useVars();
   const ctx = useContext(VarContext);
   const hasEnv = useStore((s) => !!s.activeEnvId);
@@ -237,7 +255,7 @@ function VarPopover({ name, rect, onEnter, onLeave, onClose }) {
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - 330));
   const dynamic = name.startsWith('$');
   return createPortal(
-    <div className="var-pop" style={{ top, left }} onMouseEnter={onEnter} onMouseLeave={onLeave} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={popRef} className="var-pop" style={{ top, left }} onMouseEnter={onEnter} onMouseLeave={onLeave} onMouseDown={(e) => e.stopPropagation()}>
       <div className="var-pop-head">
         <span className={`var-pop-badge ${r ? (dynamic ? 'dyn' : 'ok') : 'missing'}`}>{dynamic ? 'Dynamic' : r ? (r.scope === 'Environment' ? envName || 'Environment' : r.scope) : 'Unresolved'}</span>
         <span className="mono var-pop-name">{name}</span>
