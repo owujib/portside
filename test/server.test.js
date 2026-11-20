@@ -243,3 +243,24 @@ test('auto-generated headers can be turned off per request; locked ones cannot',
   assert.ok(!some.includes('user-agent') && !some.includes('cache-control') && !some.includes('content-type'));
   assert.ok(some.includes('content-length') && some.includes('host'), 'locked headers are always sent');
 });
+
+test('environments: scripts change current values, export keeps initial values, auto-persist setting', async () => {
+  const env = { id: 'env-iv', name: 'IV', values: [{ id: 'v1', key: 'base', value: BASE, enabled: true }, { id: 'v2', key: 'token', value: 'initial-token', enabled: true }] };
+  await json('PUT', `/api/ws/${wid}/environments/env-iv`, env);
+  const send = () => json('POST', `/api/ws/${wid}/send`, { environmentId: 'env-iv', request: req({ url: '{{base}}/echo/x', scripts: { pre: '', test: "pm.environment.set('token', 'from-script')" } }) });
+  const r = await send();
+  const tok = r.changed.environment.values.find((v) => v.key === 'token');
+  assert.deepEqual([tok.value, tok.initial], ['from-script', 'initial-token']);
+  const exported = await (await fetch(`${BASE}/api/ws/${wid}/export/environment/env-iv`)).json();
+  assert.equal(exported.values.find((v) => v.key === 'token').value, 'initial-token');
+  await json('PUT', '/api/settings', { persistVariables: true });
+  try {
+    await json('PUT', `/api/ws/${wid}/environments/env-iv`, env);
+    const r2 = await send();
+    const t2 = r2.changed.environment.values.find((v) => v.key === 'token');
+    assert.deepEqual([t2.value, t2.initial], ['from-script', 'from-script']);
+    assert.equal(r2.changed.environment.values.find((v) => v.key === 'base').initial, undefined, 'untouched variables are left alone');
+  } finally {
+    await json('PUT', '/api/settings', { persistVariables: false });
+  }
+});

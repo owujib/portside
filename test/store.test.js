@@ -32,15 +32,16 @@ test('secrets are encrypted on disk and decrypted in memory', () => {
   const dir = tmp();
   const s = new Store(dir, { key });
   const wid = s.listWorkspaces()[0].id;
-  s.put(wid, 'environments', { id: 'e1', name: 'Prod', values: [{ key: 'token', value: 'TOP-SECRET-1', type: 'secret', enabled: true }, { key: 'host', value: 'example.com', type: 'default' }] });
+  s.put(wid, 'environments', { id: 'e1', name: 'Prod', values: [{ key: 'token', value: 'TOP-SECRET-1', initial: 'INITIAL-SECRET-5', type: 'secret', enabled: true }, { key: 'host', value: 'example.com', type: 'default' }] });
   s.put(wid, 'collections', { id: 'c1', name: 'C', auth: { type: 'bearer', token: 'BEARER-SECRET-2' }, items: [{ id: 'r1', type: 'request', auth: { type: 'basic', username: 'u', password: 'PW-SECRET-3' } }], variables: [] });
   s.setGlobals(wid, [{ key: 'g', value: 'GLOBAL-SECRET-4', type: 'secret' }]);
   s.close();
   const raw = fs.readFileSync(path.join(dir, 'dispatch.db')).toString('latin1') + (fs.existsSync(path.join(dir, 'dispatch.db-wal')) ? fs.readFileSync(path.join(dir, 'dispatch.db-wal')).toString('latin1') : '');
-  for (const secret of ['TOP-SECRET-1', 'BEARER-SECRET-2', 'PW-SECRET-3', 'GLOBAL-SECRET-4']) assert.ok(!raw.includes(secret), `${secret} must not be stored in plain text`);
+  for (const secret of ['TOP-SECRET-1', 'BEARER-SECRET-2', 'PW-SECRET-3', 'GLOBAL-SECRET-4', 'INITIAL-SECRET-5']) assert.ok(!raw.includes(secret), `${secret} must not be stored in plain text`);
   assert.ok(raw.includes('example.com'), 'non-secret values stay readable');
   const s2 = new Store(dir, { key });
   assert.equal(s2.get(wid, 'environments', 'e1').values[0].value, 'TOP-SECRET-1');
+  assert.equal(s2.get(wid, 'environments', 'e1').values[0].initial, 'INITIAL-SECRET-5');
   assert.equal(s2.get(wid, 'collections', 'c1').items[0].auth.password, 'PW-SECRET-3');
   assert.equal(s2.ws(wid).globals.values[0].value, 'GLOBAL-SECRET-4');
   s2.close();

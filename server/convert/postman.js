@@ -1,5 +1,6 @@
 // Postman Collection v2.0/v2.1 <-> internal model
 import { uid, kv, newCollection, newFolder, newRequest, newEnvironment, newWsRequest } from '../../shared/model.js';
+import { initialOf } from '../../shared/variables.js';
 import { syncParamsFromUrl, syncPathVars } from '../../shared/url.js';
 
 const SCHEMA = 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json';
@@ -264,7 +265,7 @@ export function exportPostmanCollection(c) {
       item: c.items.map(itemOut),
       auth: authOut(c.auth),
       event: scriptsOut(c.scripts),
-      variable: c.variables?.length ? c.variables.map((v) => ({ key: v.key, value: v.value, type: 'string', disabled: v.enabled === false || undefined })) : undefined,
+      variable: c.variables?.length ? c.variables.map((v) => ({ key: v.key, value: initialOf(v), type: 'string', disabled: v.enabled === false || undefined })) : undefined,
     })
   );
 }
@@ -273,9 +274,9 @@ export function exportPostmanEnvironment(env, scope = 'environment') {
   return {
     id: env.id,
     name: env.name,
-    values: env.values.map((v) => ({ key: v.key, value: v.value, type: v.type === 'secret' ? 'secret' : 'default', enabled: v.enabled !== false })),
+    values: env.values.map((v) => ({ key: v.key, value: initialOf(v), type: v.type === 'secret' ? 'secret' : 'default', enabled: v.enabled !== false })),
     _postman_variable_scope: scope,
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'Dispatch/0.1',
+    _postman_exported_using: 'Dispatch/2',
   };
 }

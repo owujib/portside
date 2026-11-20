@@ -129,3 +129,39 @@ export function findVars(str = '') {
   for (const m of String(str).matchAll(VAR_RE)) names.push(m[1].trim());
   return names;
 }
+
+// ---------------- initial vs current values ----------------
+// Each variable row keeps `value` (the CURRENT value: used when sending, changed by scripts, local to this
+// device) and `initial` (the INITIAL value: what export and sync share). Rows created before v2 have no
+// `initial`; for them the initial value equals the current value.
+
+export const initialOf = (v) => (v.initial === undefined ? v.value : v.initial);
+const str = (x) => (x == null ? '' : typeof x === 'object' ? JSON.stringify(x) : String(x));
+/** True when the current value differs from the initial value. */
+export const isModified = (v) => v.initial !== undefined && str(v.initial) !== str(v.value);
+/** Pins down the initial value before the current value is changed (mutates the row). */
+export function freezeInitial(v) {
+  if (v.initial === undefined) v.initial = v.value;
+  return v;
+}
+/** Copies current values into initial values (mutates). Optional `ids` limits it to those rows. */
+export function persistValues(values, ids) {
+  for (const v of values) if (!ids || ids.has(v.id)) v.initial = v.value;
+  return values;
+}
+/** Restores current values from initial values (mutates). */
+export function resetValues(values, ids) {
+  for (const v of values) if ((!ids || ids.has(v.id)) && v.initial !== undefined) v.value = v.initial;
+  return values;
+}
+
+/** Scopes in resolution order, highest priority first (matches Postman). */
+export const PRECEDENCE = ['Local', 'Data', 'Environment', 'Collection', 'Global'];
+
+/** Snapshot of current values, used to find what a script run changed. */
+export const snapshotValues = (values) => new Map(values.map((v) => [v.key, str(v.value)]));
+/** "Automatically persist variable values": copies into initial only the values that changed since `snap`. */
+export function persistChanged(values, snap) {
+  for (const v of values) if (!snap.has(v.key) || snap.get(v.key) !== str(v.value)) v.initial = v.value;
+  return values;
+}

@@ -30,6 +30,7 @@ const defaultSettings = () => ({
   proxy: { enabled: false, url: '', bypass: 'localhost,127.0.0.1', auth: { username: '', password: '' } },
   certificates: { ca: null, clients: [] }, // clients: [{host, cert:{fileId}, key:{fileId}, pfx:{fileId}, passphrase}]
   historyEnabled: true,
+  persistVariables: false, // copy script-set current values into initial values
 });
 
 // Ordered schema migrations. Never edit a shipped migration; append a new one.

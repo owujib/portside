@@ -10,7 +10,7 @@ import _ from 'lodash';
 import CryptoJS from 'crypto-js';
 import Ajv from 'ajv';
 import { XMLParser } from 'fast-xml-parser';
-import { interpolate, layeredLookup } from '../shared/variables.js';
+import { interpolate, layeredLookup, freezeInitial } from '../shared/variables.js';
 import { parseQuery, splitUrl, buildQuery } from '../shared/url.js';
 import { uid } from '../shared/model.js';
 
@@ -35,10 +35,12 @@ export class VarScope {
   set(k, v) {
     if (typeof k !== 'string' || !k) return;
     const f = this.values.find((x) => x.key === k);
+    // scripts change the CURRENT value; the initial value stays as it was (Postman behaviour)
     if (f) {
+      freezeInitial(f);
       f.value = v;
       f.enabled = true;
-    } else this.values.push({ id: uid(), key: k, value: v, enabled: true, type: 'default' });
+    } else this.values.push({ id: uid(), key: k, value: v, initial: '', enabled: true, type: 'default' });
     this.changed = true;
   }
   unset(k) {

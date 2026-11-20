@@ -72,7 +72,11 @@ export function mapSecrets(doc, fn) {
   const walk = (node, parentKey) => {
     if (Array.isArray(node)) {
       return node.map((x) => {
-        if (VAR_LISTS.has(parentKey) && x && typeof x === 'object' && x.type === 'secret' && 'value' in x) return { ...walk(x), value: fn(x.value) };
+        if (VAR_LISTS.has(parentKey) && x && typeof x === 'object' && x.type === 'secret' && 'value' in x) {
+          const o = { ...walk(x), value: fn(x.value) };
+          if (x.initial !== undefined) o.initial = fn(x.initial); // initial values of secrets are secrets too
+          return o;
+        }
         return walk(x, parentKey);
       });
     }

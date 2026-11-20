@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Store } from './store.js';
 import { findPath } from '../shared/model.js';
+import { snapshotValues, persistChanged } from '../shared/variables.js';
 import { createScopes } from './sandbox.js';
 import { executeRequest, sendSimple } from './executor.js';
 import { runCollection } from './runner.js';
@@ -165,6 +166,7 @@ app.post('/api/ws/:wid/send', wrap(async (req, res) => {
   const colVars = structuredClone(col?.variables || []);
   const envVals = structuredClone(env?.values || []);
   const scopes = createScopes({ globals, collection: colVars, environment: envVals });
+  const snaps = [globals, colVars, envVals].map((v) => [v, snapshotValues(v)]);
 
   const ac = new AbortController();
   const id = execId || uid();
@@ -178,6 +180,7 @@ app.post('/api/ws/:wid/send', wrap(async (req, res) => {
 
   // persist variable changes made by scripts
   const changed = {};
+  if (store.settings.persistVariables) for (const [vals, snap] of snaps) persistChanged(vals, snap);
   if (scopes.globals.changed) {
     store.setGlobals(wid, globals);
     changed.globals = globals;

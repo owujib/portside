@@ -389,7 +389,10 @@ function EnvironmentsPanel() {
   const s = useStore.getState();
   const wid = useStore((st) => st.wid);
   const [renaming, setRenaming] = useState(null);
+  const [q, setQ] = useState('');
   const [openMenu, menu] = useMenu();
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? environments.filter((e) => e.name.toLowerCase().includes(needle) || e.values.some((v) => v.key.toLowerCase().includes(needle))) : environments;
   return (
     <>
       <PanelHead title="Environments">
@@ -401,8 +404,12 @@ function EnvironmentsPanel() {
           <span className="tree-name">Globals</span>
         </div>
         <div className="tree-divider" />
+        {environments.length > 0 && (
+          <input className="input small panel-filter" placeholder="Search environments" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQ('')} aria-label="Search environments" />
+        )}
         {environments.length === 0 && <div className="hint pad">No environments. Create one to switch variable sets (e.g. local, staging).</div>}
-        {environments.map((e) => {
+        {needle && shown.length === 0 && <div className="hint pad">No environment or variable matches “{q}”.</div>}
+        {shown.map((e) => {
           const items = [
             { label: activeEnvId === e.id ? 'Deactivate' : 'Set active', onClick: () => s.setActiveEnv(activeEnvId === e.id ? null : e.id) },
             { label: 'Rename', onClick: () => setRenaming(e.id) },

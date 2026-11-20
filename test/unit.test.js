@@ -228,3 +228,35 @@ test('validateRequest: URL, unresolved variables, header names and JSON body', a
   assert.deepEqual(msgs({ url: 'example.com', body: { mode: 'raw', rawLang: 'json', raw: '{"a": 1, // note\n "b": "x" }' } }), []);
   assert.deepEqual(msgs({ url: 'example.com', body: { mode: 'raw', rawLang: 'json', raw: '{"a": 1,, }' } }), ['warning:body']);
 });
+
+test('variables: scripts change current values only; persist/reset; export uses initial values', async () => {
+  const { initialOf, isModified, persistValues, resetValues, snapshotValues, persistChanged } = await import('../shared/variables.js');
+  const { exportPostmanEnvironment } = await import('../server/convert/postman.js');
+  const env = [{ id: 'a', key: 'host', value: 'prod', enabled: true }, { id: 'b', key: 'keep', value: 'k', enabled: true }];
+  const snap = snapshotValues(env);
+  const scopes = createScopes({ environment: env });
+  scopes.environment.set('host', 'staging');
+  scopes.environment.set('fresh', 'new');
+  assert.equal(env[0].value, 'staging');
+  assert.equal(env[0].initial, 'prod', 'initial value pinned before the change');
+  assert.ok(isModified(env[0]));
+  assert.ok(!isModified(env[1]), 'legacy row without initial is unmodified');
+  assert.equal(initialOf(env[1]), 'k');
+  assert.equal(env[2].initial, '', 'variables created by scripts have an empty initial value');
+  assert.equal(scopes.resolve('{{host}}'), 'staging', 'requests use the current value');
+  const out = exportPostmanEnvironment({ id: 'e', name: 'E', values: env });
+  assert.deepEqual(out.values.map((v) => v.value), ['prod', 'k', '']);
+  // automatic persist only touches what changed
+  const copy = structuredClone(env);
+  copy[1].value = 'edited-by-user';
+  snap.set('keep', 'edited-by-user');
+  persistChanged(copy, snap);
+  assert.equal(copy[0].initial, 'staging');
+  assert.equal(copy[1].initial, undefined);
+  assert.equal(copy[2].initial, 'new');
+  resetValues(env);
+  assert.equal(env[0].value, 'prod');
+  env[0].value = 'x';
+  persistValues(env, new Set(['a']));
+  assert.equal(env[0].initial, 'x');
+});

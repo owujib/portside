@@ -504,6 +504,13 @@ function SettingsModal({ close }) {
               <Toggle checked={s.autoUserAgent !== false} onChange={(v) => set({ autoUserAgent: v })} />
             </div>
             <div className="setting">
+              <div>
+                <div className="setting-title">Automatically persist variable values</div>
+                <div className="hint">When scripts set a variable, also copy the new value into its initial value. Off: scripts only change current values.</div>
+              </div>
+              <Toggle checked={!!s.persistVariables} onChange={(v) => set({ persistVariables: v })} />
+            </div>
+            <div className="setting">
               <div className="setting-title">Save requests to history</div>
               <Toggle checked={s.historyEnabled !== false} onChange={(v) => set({ historyEnabled: v })} />
             </div>

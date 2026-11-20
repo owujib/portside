@@ -5,6 +5,7 @@ import { downloadUrl, api } from '../api.js';
 import { VarContext } from './VarInput.jsx';
 import VarInput from './VarInput.jsx';
 import KeyValueEditor from './KeyValueEditor.jsx';
+import VariablesTable from './VariablesTable.jsx';
 import AuthEditor from './AuthEditor.jsx';
 import ScriptEditor from './ScriptEditor.jsx';
 import CodeEditor from './CodeEditor.jsx';
@@ -116,8 +117,7 @@ export function CollectionEditor({ tab }) {
           {t === 'runs' && <RunsTab collectionId={tab.collectionId} />}
           {t === 'variables' && (
             <>
-              <p className="hint">Collection variables are available to every request in this collection. Reference them as {'{{name}}'}.</p>
-              <KeyValueEditor rows={d.variables} onChange={(rows) => update((x) => void (x.variables = rows))} keyPlaceholder="Variable" valuePlaceholder="Value" />
+              <CollectionVars rows={d.variables || []} onChange={(rows) => update((x) => void (x.variables = rows))} />
             </>
           )}
         </div>
@@ -126,18 +126,60 @@ export function CollectionEditor({ tab }) {
   );
 }
 
+function CollectionVars({ rows, onChange }) {
+  const activeEnv = useStore((s) => s.environments.find((e) => e.id === s.activeEnvId));
+  const globals = useStore((s) => s.globals);
+  const scopeNote = (k) =>
+    activeEnv && hasKey(activeEnv.values, k)
+      ? { text: `overridden by ${activeEnv.name}`, tone: 'warn', title: `The active environment "${activeEnv.name}" also defines ${k}; its value is used instead.` }
+      : hasKey(globals?.values, k)
+        ? { text: 'overrides global', title: `A global variable named ${k} exists; this collection's value takes priority.` }
+        : null;
+  return (
+    <>
+      <div className="row gap wrap">
+        <p className="hint">Collection variables are available to every request in this collection. Reference them as {'{{name}}'}.</p>
+        <div className="spacer" />
+        <PrecedenceHint current="Collection" />
+      </div>
+      <VariablesTable rows={rows} onChange={onChange} scopeNote={scopeNote} />
+    </>
+  );
+}
+
 // ---------------- environment & globals ----------------
+const hasKey = (vals, k) => (vals || []).some((v) => v.key === k && v.enabled !== false);
+
+function PrecedenceHint({ current }) {
+  const order = ['Local', 'Data', 'Environment', 'Collection', 'Global'];
+  return (
+    <div className="precedence" title="When the same name exists in more than one scope, the scope furthest left wins.">
+      <span className="hint small">Resolution order</span>
+      {order.map((o, i) => (
+        <React.Fragment key={o}>
+          {i > 0 && <span className="precedence-sep">›</span>}
+          <span className={`precedence-step ${o === current ? 'on' : ''}`}>{o}</span>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
 export function EnvironmentEditor({ tab }) {
   const updateDraft = useStore((s) => s.updateDraft);
   const saveTab = useStore((s) => s.saveTab);
   const wid = useStore((s) => s.wid);
   const activeEnvId = useStore((s) => s.activeEnvId);
   const setActiveEnv = useStore((s) => s.setActiveEnv);
+  const activeEnv = useStore((s) => s.environments.find((e) => e.id === s.activeEnvId));
+  const globals = useStore((s) => s.globals);
   const isGlobals = tab.kind === 'globals';
+  const isActive = !isGlobals && activeEnvId === tab.refId;
   const update = (fn) => updateDraft(tab.id, fn);
-  const [q, setQ] = React.useState('');
-  const rows = tab.draft.values;
-  const filtered = q ? rows.filter((r) => r.key.toLowerCase().includes(q.toLowerCase())) : rows;
+  const scopeNote = (k) => {
+    if (isGlobals) return activeEnv && hasKey(activeEnv.values, k) ? { text: `overridden by ${activeEnv.name}`, tone: 'warn', title: `The active environment "${activeEnv.name}" also defines ${k}; its value is used instead.` } : null;
+    return hasKey(globals?.values, k) ? { text: 'overrides global', title: `A global variable named ${k} exists; this environment's value takes priority${isActive ? '' : ' when the environment is active'}.` } : null;
+  };
   return (
     <div className="entity-editor">
       <Header
@@ -147,11 +189,11 @@ export function EnvironmentEditor({ tab }) {
         actions={
           <>
             {!isGlobals && (
-              <button className="btn btn-sm" onClick={() => setActiveEnv(activeEnvId === tab.refId ? null : tab.refId)}>
-                {activeEnvId === tab.refId ? 'Active ✓' : 'Set active'}
+              <button className={`btn btn-sm ${isActive ? 'btn-active' : ''}`} onClick={() => setActiveEnv(isActive ? null : tab.refId)} title={isActive ? 'Click to deactivate' : 'Use this environment when sending requests'}>
+                {isActive ? 'Active ✓' : 'Set active'}
               </button>
             )}
-            <button className="btn btn-sm" onClick={() => downloadUrl(isGlobals ? `/api/ws/${wid}/export/globals` : `/api/ws/${wid}/export/environment/${tab.refId}`)}>
+            <button className="btn btn-sm" title="Exports initial values (Postman format)" onClick={() => downloadUrl(isGlobals ? `/api/ws/${wid}/export/globals` : `/api/ws/${wid}/export/environment/${tab.refId}`)}>
               Export
             </button>
             <button className="btn btn-sm btn-primary" onClick={() => saveTab(tab.id)}>
@@ -161,27 +203,15 @@ export function EnvironmentEditor({ tab }) {
         }
       />
       <div className="entity-body">
-        <div className="row gap">
-          <p className="hint">{isGlobals ? 'Global variables are available across all collections and environments in this workspace.' : 'Variables in the active environment override collection and global variables.'}</p>
+        <div className="row gap wrap">
+          <p className="hint">
+            {isGlobals ? 'Global variables are available across all collections and environments in this workspace.' : isActive ? 'This is the active environment: its variables are used when you send requests.' : 'Set this environment active to use its variables when sending requests.'}
+          </p>
           <div className="spacer" />
-          <input className="input small" placeholder="Filter variables" value={q} onChange={(e) => setQ(e.target.value)} />
+          <PrecedenceHint current={isGlobals ? 'Global' : 'Environment'} />
         </div>
-        <KeyValueEditor
-          rows={filtered}
-          secrets
-          noDescription
-          keyPlaceholder="Variable"
-          valuePlaceholder="Value"
-          onChange={(next) =>
-            update((x) => {
-              if (!q) x.values = next;
-              else {
-                const ids = new Set(filtered.map((r) => r.id));
-                x.values = [...x.values.filter((r) => !ids.has(r.id)), ...next];
-              }
-            })
-          }
-        />
+        <VariablesTable rows={tab.draft.values} scopeNote={scopeNote} onChange={(next) => update((x) => void (x.values = next))} />
+        <p className="hint small">Secret values are encrypted on disk and masked on screen. Export and sync use initial values only; current values stay on this device.</p>
       </div>
     </div>
   );

@@ -96,6 +96,23 @@ export const useStore = create((set, get) => ({
       activeTabId: tabs.some((t) => t.id === tabsSaved.activeTabId) ? tabsSaved.activeTabId : tabs[0]?.id || null,
       activeEnvId: st.environments.some((e) => e.id === envId) ? envId : null,
     });
+    get().resyncCleanTabs();
+  },
+
+  /** Tabs restored from localStorage without unsaved edits are refreshed from the server copy
+   *  (scripts, runs or another window may have changed it since the tab was saved). */
+  resyncCleanTabs() {
+    const { environments, globals, collections } = get();
+    for (const e of environments) get().syncTab('environment', e.id, e);
+    get().syncTab('globals', 'globals', { values: globals.values || [] });
+    for (const c of collections) get().syncTab('collection', c.id, collectionDraft(c));
+    for (const t of get().tabs) {
+      if (!t.collectionId || isDirty(t) || !['request', 'folder', 'ws'].includes(t.kind)) continue;
+      const col = collections.find((c) => c.id === t.collectionId);
+      const item = col && findItem(col, t.refId);
+      if (!item) continue;
+      get().syncTab(t.kind, t.refId, t.kind === 'folder' ? folderDraft(item) : t.kind === 'ws' ? clone(item) : normalizeRequest(clone(item)));
+    }
   },
 
   persistTabs() {
@@ -551,15 +568,20 @@ export const useStore = create((set, get) => ({
     get().syncTab('globals', 'globals', { values });
     await api.putGlobals(get().wid, values);
   },
+  async setCollectionVariables(collectionId, variables) {
+    const c = await get().mutateCollection(collectionId, (col) => (col.variables = variables));
+    get().syncTab('collection', c.id, collectionDraft(c));
+  },
   /** Create or update a variable in a scope: 'Environment' (active env), 'Collection', or 'Global'. */
   async setVariable(scope, collectionId, key, value) {
     const upsert = (arr) => {
       const out = arr.map((v) => ({ ...v }));
       const ex = out.find((v) => v.key === key);
       if (ex) {
+        if (ex.initial === undefined) ex.initial = ex.value; // only the current value changes
         ex.value = value;
         ex.enabled = true;
-      } else out.push({ id: uid(), key, value, enabled: true, type: 'default', description: '' });
+      } else out.push({ id: uid(), key, value, initial: value, enabled: true, type: 'default', description: '' });
       return out;
     };
     if (scope === 'Environment') {
