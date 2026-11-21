@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useStore, isDirty } from '../store.js';
 import { Icon, IconButton, MethodBadge, useMenu } from './ui.jsx';
 import EnvSwitcher from './EnvSwitcher.jsx';
@@ -14,6 +14,11 @@ export function tabTitle(t) {
 export default function TabBar() {
   const tabs = useStore((s) => s.tabs);
   const activeTabId = useStore((s) => s.activeTabId);
+  const scrollRef = useRef(null);
+  // keep the active tab visible when it is opened or switched to (from the sidebar, history, Ctrl+Tab…)
+  useEffect(() => {
+    scrollRef.current?.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeTabId, tabs.length]);
   const collections = useStore((s) => s.collections);
   const s = useStore.getState();
   const allIds = () => useStore.getState().tabs.map((x) => x.id);
@@ -24,7 +29,7 @@ export default function TabBar() {
 
   return (
     <div className="tabbar" role="tablist">
-      <div className="tabs-scroll" onWheel={(e) => e.deltaY && (e.currentTarget.scrollLeft += e.deltaY)}>
+      <div className="tabs-scroll" ref={scrollRef} onWheel={(e) => e.deltaY && (e.currentTarget.scrollLeft += e.deltaY)}>
         {tabs.map((t) => {
           const dirty = isDirty(t);
           const runnerCol = t.kind === 'runner' ? collections.find((c) => c.id === t.collectionId)?.name : null;

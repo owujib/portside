@@ -1,6 +1,6 @@
 # Dispatch
 
-A self-hosted API client in the spirit of Postman. Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account; an optional sync server you host yourself can share workspaces with a team (see [docs/SYNC.md](docs/SYNC.md)). Data is stored in a local SQLite database under `./data`, with secrets encrypted.
+A self-hosted API client in the spirit of Postman (version 2). Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account; an optional sync server you host yourself can share workspaces with a team (see [docs/SYNC.md](docs/SYNC.md)). Data is stored in a local SQLite database under `./data`, with secrets encrypted.
 
 ## Quick start
 
@@ -81,16 +81,20 @@ Try it offline: import `examples/demo.postman_collection.json`, create an enviro
 - Cancel in-flight requests
 
 **Authorization** (request, folder or collection level, with inheritance)
-- No auth, Basic, Bearer, API Key (header/query), JWT Bearer (HS/RS/PS/ES), Digest (automatic challenge), OAuth 1.0 (HMAC/RSA/PLAINTEXT), OAuth 2.0 (authorization code, PKCE, implicit, password, client credentials, refresh; token fetched through a popup and local callback), AWS Signature v4, Hawk
+- No auth, Basic, Bearer, API Key (header/query), JWT Bearer (HS/RS/PS/ES), Digest (automatic challenge), OAuth 1.0 (HMAC/RSA/PLAINTEXT), OAuth 2.0 (authorization code, PKCE, implicit, password, client credentials; token manager with named tokens, expiry and automatic refresh before sending), AWS Signature v4, Hawk, NTLM (v2, handshake on one connection), Akamai EdgeGrid, ASAP (Atlassian)
+- Secret fields are masked, encrypted on disk and left out of exports unless you ask for them
 
 **Variables**
 - Globals, collection variables, environments (with secret type), iteration data and local variables, with Postman's precedence
 - `{{var}}` highlighting (resolved / missing), autocomplete when typing `{{`, hover to see the value and scope
 - Dynamic variables: `{{$guid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}`, `{{$randomFullName}}` and ~50 more
 - Environment quick look with inline editing
+- Initial and current values (scripts change current values; only initial values are exported or synced), Persist / Reset
+- Vault: `{{vault:name}}` secrets stored encrypted on this computer, optionally readable by scripts for allowed domains
 
 **Scripts** (Postman-compatible `pm` API)
-- Pre-request and post-response (test) scripts at collection, folder and request level, run in that order
+- Pre-request and post-response (test) scripts at collection, folder and request level, run in that order, in an isolated process (see Security notes)
+- Errors point at the script and line (`Pre-request script · Login · line 4`), with a link that opens the script there; `pm.*` autocomplete in the editor
 - `pm.environment / globals / collectionVariables / variables / iterationData`, `pm.request` (mutate URL, query, headers, body, method), `pm.response` (`json()`, `text()`, `headers`, `code`, `responseTime`), `pm.cookies` and `pm.cookies.jar()`
 - `pm.test`, `pm.expect` (Chai), `pm.response.to.have.status/header/body/jsonBody/jsonSchema`, `pm.response.to.be.ok/success/clientError/...`
 - `pm.sendRequest` (callback or `await`), top-level `await`, `setTimeout`
@@ -138,6 +142,12 @@ Try it offline: import `examples/demo.postman_collection.json`, create an enviro
 - Export: Postman collection v2.1, Postman environment/globals, full workspace backup
 - Code snippets: cURL, HTTPie, wget, PowerShell, JS fetch, Node axios, Node native, Python requests, Go, Java OkHttp, C# HttpClient, PHP cURL, Ruby, Rust reqwest, Swift
 
+**Storage and safety**
+- One SQLite database per data folder, with transactions, an integrity check at start-up, and daily automatic backups (restore from Settings → Data)
+- Secrets, history, saved responses and run results are encrypted (AES-256-GCM); on Windows the key is protected by your Windows account (DPAPI)
+- A damaged database or document is set aside and reported instead of taking the app down
+- Unsaved drafts, open tabs and pane sizes survive restarts
+
 **Settings**
 - Global timeout, max response size, SSL verification, redirects, default headers, history on/off
 - HTTP/HTTPS proxy with auth and bypass list
@@ -164,21 +174,25 @@ Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations
 | Ctrl+K | Search everything |
 | Ctrl+F | Search in response body |
 | Ctrl+\ | Toggle sidebar |
-| Ctrl+Enter | Send |
+| Ctrl+Enter | Send (also from inside the body and script editors) |
+| Ctrl+L | Focus the URL bar |
 | Ctrl+S | Save |
+| Ctrl+Shift+C | Copy request as cURL |
 | Ctrl+T | New request |
 | Ctrl+W | Close tab |
+| Ctrl+Shift+T | Reopen closed tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+` | Console |
 | Ctrl+O | Import |
 | Ctrl+, | Settings |
+| Ctrl+/ | All shortcuts |
 | F2 / Delete / Ctrl+D | Rename / delete / duplicate the focused tree item |
 
 ## Security notes
 
-- Scripts run in a Node `vm` context on the server. That is not a security sandbox: only run collections you trust.
-- The server binds to `127.0.0.1` by default. If you expose it on a network, set `DISPATCH_AUTH`, since anyone who can reach it can make requests from that machine.
-- Secrets are stored in plain JSON in the data directory.
+- Scripts run in a separate Node process under Node's permission model: they cannot write files, start programs or read outside the app folder, and a runaway script is stopped after its timeout. Scripts can still make network requests (`pm.sendRequest`), so only run collections you trust.
+- The server binds to `127.0.0.1` by default and its API only answers the app window: requests need the per-launch session token, and other origins and host names are refused. If you expose it on a network, also set `DISPATCH_AUTH`.
+- Secret values (auth credentials, secret variables, vault, OAuth tokens), history, saved responses and run results are encrypted at rest. Collections themselves (URLs, bodies, scripts) are stored readable.
 
 ## Optional sync server
 
@@ -188,7 +202,6 @@ Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations
 
 - Hosted cloud services: comments, public API network, published documentation (team sharing is available through the optional self-hosted [sync server](docs/SYNC.md))
 - gRPC, Socket.IO, MQTT, Postman Flows, API design/spec editor, Postbot
-- NTLM, Akamai EdgeGrid and ASAP auth
 - Proxy/interceptor capture of browser traffic
 
 ## Project layout
@@ -201,6 +214,7 @@ client/        React UI (Vite)
 server/sync    Sync client: synced form, three-way merge, sync engine
 sync-server/   Optional self-hosted sync server (no dependencies, Dockerfile)
 docs/SYNC.md   Sync guide, security model and protocol
+docs/QA-REPORT.md  How v2 was verified, bugs fixed, what is not verified
 bin/cli.js     Command-line runner
 test/          node:test unit and end-to-end tests  (npm test)
 examples/      Demo collection

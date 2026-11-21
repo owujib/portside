@@ -141,6 +141,18 @@ export default function RequestEditor({ tab }) {
     if (issues.some((i) => i.level === 'error')) return;
     send(tab.id);
   };
+  // Ctrl/Cmd+Enter (shortcuts.js) goes through the same checks as the Send button
+  const sendRef = useRef(sendNow);
+  sendRef.current = sendNow;
+  useEffect(() => {
+    const onSend = (e) => {
+      if (e.detail?.tabId !== tab.id) return;
+      e.detail.handled = true;
+      sendRef.current();
+    };
+    window.addEventListener('dispatch:send', onSend);
+    return () => window.removeEventListener('dispatch:send', onSend);
+  }, [tab.id]);
   const keyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();

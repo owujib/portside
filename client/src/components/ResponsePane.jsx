@@ -528,6 +528,8 @@ function errorHelp(error, url) {
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return { title: 'Host not found', tips: [`The host name ${host ? '"' + host.split(':')[0] + '" ' : ''}could not be resolved. Check for typos, your network, or a variable that resolves to the wrong value.`] };
   if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') return { title: 'Request timed out', tips: ['The server did not respond in time. Increase the timeout in the request Settings or in Settings → General.'] };
   if (code === 'ECONNRESET' || code === 'EPIPE') return { title: 'Connection reset', tips: ['The server closed the connection. It may have crashed, rejected the request size, or expect HTTPS instead of HTTP (or the reverse).'] };
+  if (code === 'DISPATCH_OFFLINE') return { title: 'Dispatch is not responding', tips: ['The request was not sent: this window lost its connection to the Dispatch app (it was closed, restarted or crashed). Start Dispatch again, then reload this window (Ctrl+R).'] };
+  if (code === 'DISPATCH_SESSION') return { title: 'Session expired', tips: ["Dispatch was restarted, so this window's session is no longer valid. Open Dispatch again from its app window or start command."] };
   if (code === 'ECANCELLED') return { title: 'Request cancelled', tips: [] };
   if (code === 'PRE_REQUEST_SCRIPT_ERROR') return { title: 'Pre-request script error', tips: ['Fix the script and send again. Errors are also listed in the Console.'] };
   if (code === 'UNRESOLVED_VARIABLE') return { title: 'Unresolved variable', tips: ['Select an environment that defines it, or add it to the collection variables or globals.'] };
@@ -544,8 +546,8 @@ function SendError({ tab, error, url, scriptErrors }) {
         <Icon name="alert" size={22} />
         <div className="err-title">Could not send request</div>
         <div className="err-detail">
-          <b>{help.title}</b>
-          <span className="mono">{error.message}</span>
+          {help.title !== 'Could not send request' && <b>{help.title}</b>}
+          {error.message !== help.title && <span className="mono">{error.message}</span>}
         </div>
         {help.tips.map((t, i) => (
           <p key={i} className="hint">

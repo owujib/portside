@@ -282,9 +282,10 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
     }
   };
 
+  // like Postman: a collection or folder opens its overview tab and expands/collapses; the chevron only toggles
   const onClick = () => {
     if (isContainer) s.toggleExpanded(node.id);
-    else s.openItem(col.id, node.id);
+    s.openItem(col.id, node.id);
   };
 
   return (
@@ -299,7 +300,6 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
         onDrop={onDrop}
         onDragEnd={() => (setDrag(null), setDropPos(null))}
         onClick={onClick}
-        onDoubleClick={() => isContainer && s.openItem(col.id, node.id)}
         onKeyDown={onKeyDown}
         onContextMenu={(e) => {
           e.preventDefault();

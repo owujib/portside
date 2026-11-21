@@ -410,3 +410,70 @@ test('workspace export leaves secrets out unless asked for', async () => {
   for (const s of ['CURRENT-SECRET', 'INITIAL-SECRET', 'AT-SECRET', 'LIST-SECRET']) assert.ok(full.includes(s), `${s} is included on request`);
   assert.equal(JSON.parse(full).includesSecrets, true);
 });
+
+test('settings: HTTP proxy with authentication and bypass list', async () => {
+  const target = http.createServer((q, s) => s.end(JSON.stringify({ path: q.url, via: q.headers['x-via'] || null })));
+  await new Promise((r) => target.listen(0, '127.0.0.1', r));
+  const seen = [];
+  // a minimal forward proxy: absolute-URI requests, Proxy-Authorization required
+  const proxy = http.createServer((q, s) => {
+    seen.push({ url: q.url, auth: q.headers['proxy-authorization'] || null });
+    if (q.headers['proxy-authorization'] !== 'Basic ' + Buffer.from('pu:pp').toString('base64')) return s.writeHead(407, { 'proxy-authenticate': 'Basic' }).end();
+    const u = new URL(q.url);
+    const headers = { ...q.headers, 'x-via': 'qa-proxy' };
+    delete headers['proxy-authorization'];
+    const up = http.request({ host: '127.0.0.1', port: target.address().port, path: u.pathname + u.search, method: q.method, headers }, (r) => (s.writeHead(r.statusCode, r.headers), r.pipe(s)));
+    q.pipe(up);
+  });
+  await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+  const url = `http://dispatch-proxy-test.invalid:${target.address().port}/through?x=1`; // only reachable through the proxy
+  try {
+    await json('PUT', '/api/settings', { proxy: { enabled: true, url: `http://127.0.0.1:${proxy.address().port}`, bypass: 'localhost', auth: { username: 'pu', password: 'pp' } } });
+    const r = await json('POST', `/api/ws/${wid}/send`, { request: req({ url }) });
+    assert.equal(r.result.response?.status, 200, r.result.error?.message);
+    const body = JSON.parse(Buffer.from(r.result.response.bodyBase64, 'base64').toString());
+    assert.deepEqual(body, { path: '/through?x=1', via: 'qa-proxy' });
+    assert.equal(seen.at(-1).url, url, 'absolute URI sent to the proxy');
+    // hosts on the bypass list go direct
+    const before = seen.length;
+    await json('PUT', '/api/settings', { proxy: { enabled: true, url: `http://127.0.0.1:${proxy.address().port}`, bypass: 'localhost,127.0.0.1', auth: { username: 'pu', password: 'pp' } } });
+    const direct = await json('POST', `/api/ws/${wid}/send`, { request: req({ url: `http://127.0.0.1:${target.address().port}/direct` }) });
+    assert.equal(JSON.parse(Buffer.from(direct.result.response.bodyBase64, 'base64').toString()).via, null);
+    assert.equal(seen.length, before, 'bypassed host did not touch the proxy');
+    // wrong credentials: the proxy's 407 is shown, not hidden
+    await json('PUT', '/api/settings', { proxy: { enabled: true, url: `http://127.0.0.1:${proxy.address().port}`, bypass: '', auth: { username: 'pu', password: 'wrong' } } });
+    assert.equal((await json('POST', `/api/ws/${wid}/send`, { request: req({ url }) })).result.response?.status, 407);
+  } finally {
+    await json('PUT', '/api/settings', { proxy: { enabled: false, url: '', bypass: 'localhost,127.0.0.1', auth: { username: '', password: '' } } });
+    proxy.close();
+    target.close();
+  }
+});
+
+test('settings: custom CA and client certificate (mutual TLS)', async () => {
+  const https = await import('node:https');
+  const fx = (f) => fs.readFileSync(path.join('test', 'fixtures', 'tls', f));
+  // the server only accepts clients with a certificate issued by the test CA
+  const server = https.createServer({ key: fx('server.key'), cert: fx('server.crt'), ca: fx('ca.crt'), requestCert: true, rejectUnauthorized: true }, (q, s) => s.end(JSON.stringify({ client: q.socket.getPeerCertificate().subject?.CN })));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `https://localhost:${server.address().port}/mtls`;
+  const upload = async (name) => ({ fileId: (await (await fetch(BASE + '/api/files', { method: 'POST', headers: { 'x-filename': name, 'content-type': 'application/x-pem-file' }, body: fx(name) })).json()).id, name });
+  try {
+    // without the CA the self-issued server certificate is rejected
+    const noCa = await json('POST', `/api/ws/${wid}/send`, { request: req({ url }) });
+    assert.ok(noCa.result.error && /certificate|self[- ]signed|issuer/i.test(noCa.result.error.message), noCa.result.error?.message);
+    // CA but no client certificate: the server refuses the handshake
+    const ca = await upload('ca.crt');
+    await json('PUT', '/api/settings', { certificates: { ca, clients: [] } });
+    const noClient = await json('POST', `/api/ws/${wid}/send`, { request: req({ url }) });
+    assert.ok(noClient.result.error, 'no client certificate: no response');
+    // CA and a client certificate for this host
+    await json('PUT', '/api/settings', { certificates: { ca, clients: [{ host: 'localhost', cert: await upload('client.crt'), key: await upload('client.key') }] } });
+    const ok = await json('POST', `/api/ws/${wid}/send`, { request: req({ url }) });
+    assert.equal(ok.result.response?.status, 200, ok.result.error?.message);
+    assert.equal(JSON.parse(Buffer.from(ok.result.response.bodyBase64, 'base64').toString()).client, 'dispatch-client');
+  } finally {
+    await json('PUT', '/api/settings', { certificates: { ca: null, clients: [] } });
+    server.close();
+  }
+});

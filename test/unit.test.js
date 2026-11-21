@@ -17,7 +17,7 @@ test('cURL: headers, JSON body, basic auth, method inference', () => {
   assert.deepEqual(r.params.map((p) => [p.key, p.value]), [['limit', '5']]);
   assert.equal(r.body.mode, 'raw');
   assert.equal(r.body.rawLang, 'json');
-  assert.equal(JSON.parse(r.body.raw).name, 'x');
+  assert.equal(r.body.raw, '{"name":"x"}', 'body kept exactly as given');
   assert.deepEqual({ ...r.auth }, { type: 'basic', username: 'bob', password: 'pw' });
   assert.equal(r.headers.find((h) => h.key === 'X-Api-Key').value, 'abc');
 });

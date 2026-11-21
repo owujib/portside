@@ -1,5 +1,30 @@
 # Changelog
 
+## v2.0.0 (2026-11-21)
+
+Version 2 rebuilds Dispatch around the layout and behaviour of the Postman desktop app, with storage, security and an optional self-hosted sync server underneath. It was developed in phases on the `v2` branch; `docs/QA-REPORT.md` records how each part was verified.
+
+### App and editing
+- Postman's design tokens, shell metrics and dark/light themes; workspace switcher, tab menu, resizable panes, narrow-window layout
+- Request settings (TLS versions, ciphers, redirect rules, URL encoding), hidden auto-generated headers you can switch off, inline validation before sending
+- Response viewer error states with specific advice (refused, reset, timeout, TLS, script errors, Dispatch itself not responding), large bodies (save to file or show anyway)
+- Collections: Runs tab with stored run results, Move dialog, confirmations; clicking a collection or folder opens it
+- Environments: initial and current values, variables table with types, Persist/Reset, precedence shown in the quick look
+
+### Auth and scripting
+- NTLM, Akamai EdgeGrid, ASAP, full Hawk; OAuth 2.0 token manager with refresh before sending
+- Scripts run in an isolated process under Node's permission model; errors carry the script and line; `pm.*` autocomplete; vault secrets
+
+### Everyday use
+- Copy as cURL (bash and Windows cmd), PowerShell snippet that runs as-is, shortcut map (Ctrl+/), history search and bulk delete
+- Imported cURL bodies are kept byte for byte
+
+### Storage
+- SQLite with migrations, integrity check, automatic backups and restore; secrets, history, responses and runs encrypted; Windows key protected by DPAPI; local API locked to the app window by a per-launch token
+
+### Sync (optional)
+- `sync-server/`: dependency-free, self-hosted (Node or Docker); organizations, teams, private-by-default workspaces, roles, three-way merge, conflict resolution, history; secrets never synced unless end-to-end encrypted with a passphrase (`docs/SYNC.md`)
+
 ## v0.2.0 — desktop app (2026-11-20)
 
 - `Dispatch.exe`: single-file Windows app (`npm run build:exe`) with the server and UI embedded, its own app window, free-port startup, single instance, portable mode and logging

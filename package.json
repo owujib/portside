@@ -1,7 +1,7 @@
 {
   "name": "dispatch",
-  "version": "2.0.0-alpha.1",
-  "description": "Self-hosted API client (Postman alternative) - local only, no cloud",
+  "version": "2.0.0",
+  "description": "Self-hosted API client (Postman alternative) - local first, optional self-hosted sync",
   "private": true,
   "type": "module",
   "bin": {

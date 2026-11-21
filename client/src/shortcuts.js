@@ -5,14 +5,24 @@ import { copyAsCurl } from './copyRequest.js';
 
 const activeTab = (s) => s.tabs.find((t) => t.id === s.activeTabId);
 const focusUrl = () => {
-  const el = document.querySelector('.url-bar input, .url-input input, input[aria-label="Enter URL or paste text"], input[placeholder="Enter URL or paste text"]');
+  const el = document.querySelector('input[placeholder="Enter URL or paste text"], .url-input input, input[placeholder^="Enter URL"]');
   if (!el) return false;
   el.focus();
   el.select?.();
 };
 
 export const SHORTCUTS = [
-  { group: 'Requests', keys: 'mod+enter', label: 'Send request', run: (s) => s.send() },
+  {
+    group: 'Requests',
+    keys: 'mod+enter',
+    label: 'Send request',
+    run: (s) => {
+      // an open request editor validates first (like its Send button); other tabs send directly
+      const detail = { tabId: s.activeTabId, handled: false };
+      window.dispatchEvent(new CustomEvent('dispatch:send', { detail }));
+      if (!detail.handled) s.send();
+    },
+  },
   { group: 'Requests', keys: 'mod+s', label: 'Save', run: (s) => s.saveTab() },
   { group: 'Requests', keys: 'mod+l', label: 'Focus the URL bar', run: () => focusUrl() },
   {
@@ -38,7 +48,7 @@ export const SHORTCUTS = [
   { group: 'App', keys: 'mod+,', label: 'Settings', run: (s) => s.openModal({ type: 'settings' }) },
   { group: 'App', keys: 'mod+`', label: 'Toggle console', run: (s) => s.toggleConsole() },
   { group: 'App', keys: 'mod+\\', label: 'Toggle sidebar', run: (s) => s.setSidebarCollapsed(!s.sidebarCollapsed) },
-  { group: 'App', keys: 'mod+/', label: 'Keyboard shortcuts', run: (s) => s.openModal({ type: 'shortcuts' }) },
+  { group: 'App', keys: 'mod+/', label: 'Keyboard shortcuts (outside code editors, where it toggles a comment)', run: (s) => (document.activeElement?.closest?.('.cm-editor') ? false : s.openModal({ type: 'shortcuts' })) },
   {
     group: 'Response',
     keys: 'mod+f',

@@ -256,7 +256,8 @@ export const useStore = create((set, get) => ({
     LS.set('sidebarCollapsed', false);
   },
   setSidebarCollapsed(v) {
-    LS.set('sidebarCollapsed', v);
+    // in a narrow window the sidebar is a temporary overlay: opening/closing it is not the saved preference
+    if (!window.matchMedia('(max-width: 760px)').matches) LS.set('sidebarCollapsed', v);
     set({ sidebarCollapsed: v });
   },
   setSidebarWidth(w) {
@@ -791,7 +792,7 @@ export const useStore = create((set, get) => ({
       get().addConsole(result.console.map((c) => (c.ref === result.id ? { ...c, result: { request: result.request, response: { ...result.response, bodyBase64: undefined }, error: result.error } } : c)));
       get().refreshHistory();
     } catch (e) {
-      get().setTab(t.id, { loading: false, result: { error: { message: e.message }, tests: [], console: [], scriptErrors: [] } });
+      get().setTab(t.id, { loading: false, result: { error: { message: e.message, code: e.code }, tests: [], console: [], scriptErrors: [] } });
     }
   },
   /** After a reload, bring back the last stored response for a request tab. */

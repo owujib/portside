@@ -468,7 +468,9 @@ export default function AuthEditor({ auth = { type: 'inherit' }, onChange, chain
           {auth.type === 'inherit'
             ? 'The authorization header will be automatically generated when you send the request, based on the parent folder or collection.'
             : auth.type === 'noauth'
-              ? 'This request does not use any authorization.'
+              ? allowInherit
+                ? 'This request does not use any authorization.'
+                : 'No authorization: requests that inherit from here are sent without it.'
               : 'The authorization header will be automatically generated when you send the request. Use variables to keep secrets out of requests.'}
         </p>
       </div>
