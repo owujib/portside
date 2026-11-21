@@ -116,6 +116,7 @@ Try it offline: import `examples/demo.postman_collection.json`, create an enviro
 - Collection and folder descriptions, request docs
 
 **Everyday use**
+- App menu (☰ at the top left, or press Alt): File, Edit, View and Help, like Postman's desktop menu. In the desktop app it also has Quit and opens the data and logs folders; View has zoom (Ctrl+= / Ctrl+- / Ctrl+0) and full screen
 - Ctrl+K search across requests, folders, collections, environments, history and actions
 - Hover any `{{variable}}` to see its value and scope, edit it in place, or add an unresolved one to the environment, collection or globals
 - Search the response body (Ctrl+F) and filter JSON with JSONPath (`$.items[*].name`, `$..id`, `$.items[?(@.price > 10)]`)
@@ -186,6 +187,9 @@ Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations
 | Ctrl+O | Import |
 | Ctrl+, | Settings |
 | Ctrl+/ | All shortcuts |
+| Alt | Open the app menu (arrow keys and Enter to choose) |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / actual size |
+| Ctrl+Q | Quit (desktop app) |
 | F2 / Delete / Ctrl+D | Rename / delete / duplicate the focused tree item |
 
 ## Security notes

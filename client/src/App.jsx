@@ -10,6 +10,8 @@ import { CollectionEditor, EnvironmentEditor, ExampleEditor, MockEditor, Monitor
 import Modals from './components/Modals.jsx';
 import ConsolePanel from './components/ConsolePanel.jsx';
 import WorkspaceSwitcher from './components/WorkspaceSwitcher.jsx';
+import AppMenu from './components/AppMenu.jsx';
+import { ZOOM } from './appActions.js';
 import { Icon, IconButton, Splitter, useMenu, Empty } from './components/ui.jsx';
 
 function TabContent() {
@@ -74,6 +76,7 @@ function Header() {
   return (
     <header className="header">
       <div className="header-left">
+        <AppMenu />
         <div className="logo" title="Dispatch">
           <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
             <circle cx="16" cy="16" r="15" fill="var(--accent)" />
@@ -252,6 +255,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useEffect(() => ZOOM.apply(), []);
 
   useEffect(() => {
     const onKey = handleShortcut;

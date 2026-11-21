@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -416,6 +417,36 @@ app.get('/api/files/:id', wrap((req, res) => {
 
 // ---------------- settings ----------------
 app.get('/api/settings', (req, res) => res.json(store.settings));
+// ---------------- app menu: About, open folders, Quit ----------------
+// The desktop entry (desktop/main.js) sets globalThis.__dispatchApp = { quit, logsDir } before loading this file.
+const desktopApp = () => globalThis.__dispatchApp || null;
+app.get('/api/app', (req, res) =>
+  res.json({
+    version: VERSION,
+    desktop: !!desktopApp(),
+    node: process.versions.node,
+    platform: process.platform,
+    dataDir: store.dir,
+    logsDir: desktopApp()?.logsDir || null,
+    canReveal: !!desktopApp() || LOOPBACK, // opening a folder happens on this machine: never for a network-exposed server
+    canQuit: typeof desktopApp()?.quit === 'function',
+  })
+);
+app.post('/api/app/reveal', wrap((req, res) => {
+  if (!desktopApp() && !LOOPBACK) throw Object.assign(new Error('Folders can only be opened when Dispatch runs on this computer'), { status: 403 });
+  const dir = req.body?.what === 'logs' ? desktopApp()?.logsDir : store.dir; // fixed locations only, never a path from the request
+  if (!dir || !fs.existsSync(dir)) throw Object.assign(new Error('That folder is not available'), { status: 404 });
+  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [dir]] : process.platform === 'darwin' ? ['open', [dir]] : ['xdg-open', [dir]];
+  spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+  res.json({ ok: true, dir });
+}));
+app.post('/api/app/quit', (req, res) => {
+  const quit = desktopApp()?.quit;
+  if (typeof quit !== 'function') return res.status(404).json({ error: 'Quit is only available in the desktop app' });
+  res.json({ ok: true });
+  setTimeout(quit, 150); // let the response reach the window first
+});
+
 // ---------------- storage: status, backups, restore, UI state ----------------
 app.get('/api/storage', (req, res) => res.json(store.storageStatus()));
 app.post('/api/storage/backup', wrap((req, res) => res.json({ file: path.basename(store.backupNow('manual')) })));

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AboutModal } from './AppMenu.jsx';
 import { walk, findItem } from '@shared/model.js';
 import { useStore } from '../store.js';
 import { api } from '../api.js';
@@ -12,7 +13,7 @@ export default function Modals() {
   const modal = useStore((s) => s.modal);
   const close = useStore((s) => s.closeModal);
   if (!modal) return null;
-  const C = { import: ImportModal, save: SaveModal, unsaved: UnsavedModal, confirm: ConfirmModal, prompt: PromptModal, cookies: CookiesModal, vault: VaultModal, settings: SettingsModal, newEntity: NewEntityModal, workspaces: WorkspacesModal, shortcuts: ShortcutsModal, search: CommandPalette, compareResponses: CompareResponsesModal, move: MoveModal, sync: SyncModal }[modal.type];
+  const C = { import: ImportModal, save: SaveModal, unsaved: UnsavedModal, confirm: ConfirmModal, prompt: PromptModal, cookies: CookiesModal, vault: VaultModal, settings: SettingsModal, newEntity: NewEntityModal, workspaces: WorkspacesModal, shortcuts: ShortcutsModal, search: CommandPalette, compareResponses: CompareResponsesModal, move: MoveModal, sync: SyncModal, about: AboutModal }[modal.type];
   return C ? <C modal={modal} close={close} /> : null;
 }
 

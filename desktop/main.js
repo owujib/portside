@@ -158,6 +158,11 @@ async function main() {
   fs.mkdirSync(process.env.DISPATCH_DATA, { recursive: true });
   process.env.DISPATCH_DIST = uiDir();
 
+  // hooks for the app menu (server/index.js: /api/app): open the logs folder, Quit
+  const hooks = { logsDir: path.dirname(logFile), quit: null };
+  globalThis.__dispatchApp = hooks;
+  let win = null;
+
   const server = await import('../server/index.js');
   let port;
   try {
@@ -171,7 +176,10 @@ async function main() {
   } catch {}
   console.log(`Dispatch ${VERSION} ready on port ${port}; data in ${process.env.DISPATCH_DATA}`);
 
+  let quitting = false;
   const quit = async () => {
+    if (quitting) return;
+    quitting = true;
     try {
       const cur = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
       if (cur.pid === process.pid) fs.rmSync(lockFile, { force: true });
@@ -181,8 +189,15 @@ async function main() {
   };
   process.on('SIGINT', quit);
   process.on('SIGTERM', quit);
+  // File > Quit: close the app window (its browser process belongs to Dispatch's own profile), then stop
+  hooks.quit = () => {
+    try {
+      win?.kill();
+    } catch {}
+    quit();
+  };
 
-  const win = openWindow(appUrl(port, token));
+  win = openWindow(appUrl(port, token));
   if (win) {
     const started = Date.now();
     win.on('exit', () => {

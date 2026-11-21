@@ -46,6 +46,27 @@ item below was checked by sending real traffic or by reading back stored data; t
 | 8 | Closing the overlay sidebar in a narrow window was saved as the preference, so it stayed hidden after widening | Narrow-window toggles are not saved |
 | 9 | Error and auth texts: repeated "Request cancelled", "This request…" on the collection auth tab, missing space between "Pre-request" and "Post-response" | Fixed |
 
+## Follow-up: app menu for the desktop build
+
+The desktop exe runs in a chromeless window, so it had no menu bar. Added a Postman-style app menu (☰ at the top
+left, or Alt): **File** (new request / collection / environment / WebSocket, import, workspaces and export,
+settings, sync, save, close tab, Quit in the desktop app), **Edit** (undo, redo, cut, copy, paste, select all,
+find in response, search), **View** (sidebar, console, theme, zoom in/out/actual size, full screen, reload),
+**Help** (shortcuts, open data folder, open logs folder, About with version and paths).
+
+| Verified | How |
+| --- | --- |
+| Opens by click and by Alt; arrow keys and Enter choose; Escape closes | Browser |
+| Menu clicks keep the focus in the field you were typing in; Edit › Undo / Redo changed the URL field and the request followed | Browser |
+| File › New request opens a tab; Find in response is disabled without a response | Browser |
+| Zoom in to 110 % (menu still lines up with its button), Ctrl+0 back to 100 % | Browser |
+| About shows version, how it runs, Node and the data folder | Browser |
+| `/api/app`: version and paths; Quit and the logs folder are refused outside the desktop app; session token required | Test suite (82 tests) |
+| In the exe: app info reports desktop, Quit available, logs folder exists; File › Quit stops the app and removes its instance lock | Exe smoke test |
+
+Not verified: that Quit also closes the visible app window (the smoke test runs without one; the exe ends the
+browser process it opened), and "Open data/logs folder" in the exe (it opens Explorer, so it was not clicked).
+
 ## Not verified, or verified only indirectly
 
 Stated plainly so nothing is assumed:

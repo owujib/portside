@@ -477,3 +477,17 @@ test('settings: custom CA and client certificate (mutual TLS)', async () => {
     server.close();
   }
 });
+
+test('app menu: About info; Quit and the logs folder exist only in the desktop app', async () => {
+  const info = await json('GET', '/api/app');
+  assert.equal(info.version, JSON.parse(fs.readFileSync('package.json', 'utf8')).version);
+  assert.equal(info.desktop, false);
+  assert.equal(info.canQuit, false);
+  assert.equal(info.logsDir, null);
+  assert.equal(path.resolve(info.dataDir), path.resolve(dataDir));
+  const quit = await fetch(BASE + '/api/app/quit', { method: 'POST' });
+  assert.equal(quit.status, 404);
+  const logs = await fetch(BASE + '/api/app/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ what: 'logs' }) });
+  assert.equal(logs.status, 404);
+  assert.equal((await rawFetch(BASE + '/api/app/quit', { method: 'POST' })).status, 401, 'needs the session token like every other call');
+});

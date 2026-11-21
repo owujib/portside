@@ -2,6 +2,7 @@
 // keys: "mod+k" (mod = Ctrl, or Cmd on macOS), "mod+shift+t", "mod+1"; run(state, event) returns false to let the key through.
 import { useStore } from './store.js';
 import { copyAsCurl } from './copyRequest.js';
+import { ZOOM, quitApp } from './appActions.js';
 
 const activeTab = (s) => s.tabs.find((t) => t.id === s.activeTabId);
 const focusUrl = () => {
@@ -48,6 +49,10 @@ export const SHORTCUTS = [
   { group: 'App', keys: 'mod+,', label: 'Settings', run: (s) => s.openModal({ type: 'settings' }) },
   { group: 'App', keys: 'mod+`', label: 'Toggle console', run: (s) => s.toggleConsole() },
   { group: 'App', keys: 'mod+\\', label: 'Toggle sidebar', run: (s) => s.setSidebarCollapsed(!s.sidebarCollapsed) },
+  { group: 'App', keys: 'mod+=', label: 'Zoom in', match: (k, e) => mod(e) && (k === '=' || k === '+'), run: () => ZOOM.step(1) },
+  { group: 'App', keys: 'mod+-', label: 'Zoom out', match: (k, e) => mod(e) && (k === '-' || k === '_'), run: () => ZOOM.step(-1) },
+  { group: 'App', keys: 'mod+0', label: 'Actual size', match: (k, e) => mod(e) && !e.shiftKey && k === '0', run: () => ZOOM.set(1) },
+  { group: 'App', keys: 'mod+q', label: 'Quit (desktop app)', run: () => void quitApp() },
   { group: 'App', keys: 'mod+/', label: 'Keyboard shortcuts (outside code editors, where it toggles a comment)', run: (s) => (document.activeElement?.closest?.('.cm-editor') ? false : s.openModal({ type: 'shortcuts' })) },
   {
     group: 'Response',
