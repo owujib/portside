@@ -8,13 +8,15 @@ import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 
 const VERSION = process.env.DISPATCH_VERSION_INFO || '0.0.0';
+/* global __BRAND__ */ // from branding.json, set by scripts/build-exe.js
+const BRAND = typeof __BRAND__ !== 'undefined' ? __BRAND__ : { productName: 'Dispatch', appFolderName: 'Dispatch' };
 const isWin = process.platform === 'win32';
 const exeDir = path.dirname(process.execPath);
 const isMac = process.platform === 'darwin';
 // app files (logs, UI cache, window profile) and user data, in each OS's usual place
 const local = process.env.LOCALAPPDATA || (isMac ? path.join(os.homedir(), 'Library', 'Caches') : process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'));
 const roaming = process.env.APPDATA || (isMac ? path.join(os.homedir(), 'Library', 'Application Support') : process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
-const appHome = path.join(local, 'Dispatch');
+const appHome = path.join(local, BRAND.appFolderName);
 fs.mkdirSync(path.join(appHome, 'logs'), { recursive: true });
 
 // ---------- logging (the exe has no console window) ----------
@@ -34,25 +36,25 @@ for (const level of ['log', 'info', 'warn', 'error']) console[level] = (...a) =>
 function fatal(message) {
   console.error(message);
   if (isWin) {
-    const ps = `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show(${JSON.stringify(message + `\n\nLog: ${logFile}`)}, 'Dispatch', 'OK', 'Error') | Out-Null`;
+    const ps = `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show(${JSON.stringify(message + `\n\nLog: ${logFile}`)}, ${JSON.stringify(BRAND.productName)}, 'OK', 'Error') | Out-Null`;
     spawnSync('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], { stdio: 'ignore', windowsHide: true });
   } else if (isMac) {
-    spawnSync('osascript', ['-e', `display alert "Dispatch" message ${JSON.stringify(message + `\n\nLog: ${logFile}`)} as critical`], { stdio: 'ignore' });
+    spawnSync('osascript', ['-e', `display alert ${JSON.stringify(BRAND.productName)} message ${JSON.stringify(message + `\n\nLog: ${logFile}`)} as critical`], { stdio: 'ignore' });
   } else {
     // zenity is on most GNOME/KDE desktops; if missing, the message is still in the log (and stderr)
-    spawnSync('zenity', ['--error', '--title=Dispatch', `--text=${message}\n\nLog: ${logFile}`], { stdio: 'ignore' });
+    spawnSync('zenity', ['--error', `--title=${BRAND.productName}`, `--text=${message}\n\nLog: ${logFile}`], { stdio: 'ignore' });
   }
   process.exit(1);
 }
-process.on('uncaughtException', (e) => fatal(`Dispatch hit an unexpected error:\n${e.stack || e}`));
+process.on('uncaughtException', (e) => fatal(`${BRAND.productName} hit an unexpected error:\n${e.stack || e}`));
 
 // ---------- data location ----------
 // Portable mode: if a "Dispatch Data" folder sits next to the exe, keep everything there.
 function dataDir() {
   if (process.env.DISPATCH_DATA) return process.env.DISPATCH_DATA;
-  const portable = path.join(exeDir, 'Dispatch Data');
+  const portable = path.join(exeDir, `${BRAND.productName} Data`);
   if (fs.existsSync(portable)) return portable;
-  return path.join(roaming, 'Dispatch', 'data');
+  return path.join(roaming, BRAND.appFolderName, 'data');
 }
 
 // ---------- embedded UI ----------
@@ -155,6 +157,9 @@ async function main() {
   process.env.DISPATCH_PORT_FALLBACK = '1';
   process.env.HOST = '127.0.0.1';
   process.env.DISPATCH_DATA = dataDir();
+  // organization defaults shipped next to the exe (server/org-defaults.js)
+  const orgFile = path.join(exeDir, 'dispatch-defaults.json');
+  if (!process.env.DISPATCH_DEFAULTS && fs.existsSync(orgFile)) process.env.DISPATCH_DEFAULTS = orgFile;
   fs.mkdirSync(process.env.DISPATCH_DATA, { recursive: true });
   process.env.DISPATCH_DIST = uiDir();
 
@@ -168,13 +173,13 @@ async function main() {
   try {
     port = await server.ready;
   } catch (e) {
-    fatal(`Dispatch could not start its local server:\n${e.message}`);
+    fatal(`${BRAND.productName} could not start its local server:\n${e.message}`);
   }
   fs.writeFileSync(lockFile, JSON.stringify({ port, pid: process.pid, token, version: VERSION, data: process.env.DISPATCH_DATA }), { mode: 0o600 });
   try {
     fs.writeFileSync(portFile, String(port));
   } catch {}
-  console.log(`Dispatch ${VERSION} ready on port ${port}; data in ${process.env.DISPATCH_DATA}`);
+  console.log(`${BRAND.productName} ${VERSION} ready on port ${port}; data in ${process.env.DISPATCH_DATA}`);
 
   let quitting = false;
   const quit = async () => {
@@ -206,7 +211,7 @@ async function main() {
       if (Date.now() - started < 3000) return watchProfile(quit);
       quit();
     });
-    win.on('error', (e) => fatal(`Could not open the Dispatch window:\n${e.message}`));
+    win.on('error', (e) => fatal(`Could not open the ${BRAND.productName} window:\n${e.message}`));
   }
 }
 
@@ -244,4 +249,4 @@ function watchProfile(quit) {
   }, 3000);
 }
 
-main().catch((e) => fatal(`Dispatch failed to start:\n${e.stack || e.message}`));
+main().catch((e) => fatal(`${BRAND.productName} failed to start:\n${e.stack || e.message}`));

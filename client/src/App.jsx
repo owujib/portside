@@ -13,6 +13,7 @@ import WorkspaceSwitcher from './components/WorkspaceSwitcher.jsx';
 import AppMenu from './components/AppMenu.jsx';
 import { ZOOM } from './appActions.js';
 import { Icon, IconButton, Splitter, useMenu, Empty } from './components/ui.jsx';
+import { NAME } from './brand.js';
 
 function TabContent() {
   const tab = useStore((s) => s.tabs.find((t) => t.id === s.activeTabId));
@@ -20,7 +21,7 @@ function TabContent() {
   if (!tab)
     return (
       <div className="welcome">
-        <Empty icon="send" title="Dispatch">
+        <Empty icon="send" title={NAME}>
           A self-hosted API client. Everything stays on this machine.
         </Empty>
         <div className="welcome-actions">
@@ -77,7 +78,7 @@ function Header() {
     <header className="header">
       <div className="header-left">
         <AppMenu />
-        <div className="logo" title="Dispatch">
+        <div className="logo" title={NAME}>
           <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
             <circle cx="16" cy="16" r="15" fill="var(--accent)" />
             <path d="M9 16h11l-4-4m4 4l-4 4" stroke="white" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -275,7 +276,7 @@ export default function App() {
   if (err)
     return (
       <div className="boot-error">
-        <h2>Cannot reach the Dispatch server</h2>
+        <h2>Cannot reach the {NAME} server</h2>
         <p className="mono">{err}</p>
         <p>
           Start it with <code>npm start</code> (or <code>npm run dev</code>) and reload.

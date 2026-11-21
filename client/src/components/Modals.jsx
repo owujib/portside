@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AboutModal } from './AppMenu.jsx';
+import { appInfo } from '../appActions.js';
 import { walk, findItem } from '@shared/model.js';
 import { useStore } from '../store.js';
 import { api } from '../api.js';
@@ -8,6 +9,7 @@ import CommandPalette from './CommandPalette.jsx';
 import { SHORTCUTS, OTHER_SHORTCUTS, keyLabel } from '../shortcuts.js';
 import { CompareResponsesModal } from './ResponseHistory.jsx';
 import SyncModal from './SyncModal.jsx';
+import { NAME } from '../brand.js';
 
 export default function Modals() {
   const modal = useStore((s) => s.modal);
@@ -552,6 +554,10 @@ function SettingsModal({ modal, close }) {
   const [tab, setTab] = useState(modal?.tab || 'general');
   const [s, setS] = useState(structuredClone(settings));
   const set = (patch) => setS({ ...s, ...patch });
+  const [org, setOrg] = useState(null);
+  useEffect(() => {
+    appInfo().then((i) => setOrg(i.orgDefaults), () => {});
+  }, []);
   const save = async () => {
     try {
       const saved = await api.saveSettings(s);
@@ -603,6 +609,15 @@ function SettingsModal({ modal, close }) {
       <div className="settings-list">
         {tab === 'general' && (
           <>
+            {org?.file && (
+              <div className={`notice ${org.error ? 'bad' : ''}`}>
+                {org.error || (
+                  <>
+                    Your organization sets defaults for {org.settings.length ? org.settings.join(', ') : NAME} (<span className="mono">{org.file}</span>). Anything you change here is kept for you; the rest follows those defaults.
+                  </>
+                )}
+              </div>
+            )}
             <div className="setting">
               <div className="setting-title">Theme</div>
               <Select value={theme} onChange={setTheme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} />
@@ -765,11 +780,11 @@ function StorageSection() {
     <>
       {st.recovery && (
         <div className="notice bad">
-          <b>The database was damaged when Dispatch started.</b> It was moved to <code>{st.recovery.movedTo}</code>{' '}
+          <b>The database was damaged when {NAME} started.</b> It was moved to <code>{st.recovery.movedTo}</code>{' '}
           {st.recovery.restoredFrom ? (
             <>and the backup <code>{st.recovery.restoredFrom}</code> was restored. Changes made after that backup are missing.</>
           ) : (
-            <>and no usable backup existed, so Dispatch started with empty data.</>
+            <>and no usable backup existed, so {NAME} started with empty data.</>
           )}
         </div>
       )}

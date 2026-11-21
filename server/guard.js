@@ -1,6 +1,6 @@
 // Protects the local API from other programs and websites.
 // - Host check: only loopback host names are accepted (blocks DNS-rebinding attacks).
-// - Origin check: browser requests must come from a loopback origin (blocks other websites).
+// - Origin check: browser requests must come from the app's own page or a loopback origin (blocks other websites).
 // - Session token (when DISPATCH_TOKEN is set, as the desktop app does on every launch):
 //   the app window opens /?dispatch_token=<token>; the server swaps it for an HttpOnly, SameSite=Strict
 //   cookie and every /api request and WebSocket upgrade must carry it (or an X-Dispatch-Token header).
@@ -23,6 +23,14 @@ function cookie(req, name) {
   return null;
 }
 
+function sameOrigin(origin, host) {
+  try {
+    return !!host && new URL(origin).host.toLowerCase() === String(host).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 export function createGuard({ token = '', loopbackOnly = true, port = () => 0 } = {}) {
   const cookieName = () => `dispatch_session_${port()}`;
 
@@ -30,7 +38,9 @@ export function createGuard({ token = '', loopbackOnly = true, port = () => 0 } 
   function check(req) {
     if (loopbackOnly && !LOOPBACK_HOST.test(req.headers.host || '')) return [421, 'Dispatch only answers on localhost'];
     const origin = req.headers.origin;
-    if (origin && !LOOPBACK_ORIGIN.test(origin)) return [403, 'Cross-origin requests are not allowed'];
+    // the app's own page (same origin) is always fine: browsers send Origin on POST even to their own site,
+    // which matters when Dispatch is served to a team on the network (HOST=0.0.0.0 + DISPATCH_AUTH)
+    if (origin && !LOOPBACK_ORIGIN.test(origin) && !sameOrigin(origin, req.headers.host)) return [403, 'Cross-origin requests are not allowed'];
     if (token && !same(req.headers['x-dispatch-token'], token) && !same(cookie(req, cookieName()), token))
       return [401, 'Open Dispatch from its desktop app (session token missing or expired)'];
     return null;

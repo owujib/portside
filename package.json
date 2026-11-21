@@ -14,7 +14,8 @@
     "build": "vite build --config client/vite.config.js",
     "start": "node server/index.js",
     "cli": "node bin/cli.js",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "docs:screenshots": "node scripts/docs-screenshots.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",

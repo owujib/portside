@@ -1,6 +1,7 @@
 // App-level actions shared by the app menu (components/AppMenu.jsx) and keyboard shortcuts.
 import { useStore, LS, isDirty } from './store.js';
 import { api } from './api.js';
+import { NAME } from './brand.js';
 
 // Zoom of the whole UI (View > Zoom). Kept per computer; the desktop window has no browser zoom controls.
 const STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -43,7 +44,7 @@ export async function quitApp() {
   };
   const unsaved = s.tabs.filter(isDirty).length;
   if (!unsaved) return go();
-  s.openModal({ type: 'confirm', title: 'Quit Dispatch', message: `${unsaved} tab(s) have unsaved changes. They are kept as drafts and come back when you start Dispatch again.`, confirmLabel: 'Quit', onConfirm: go });
+  s.openModal({ type: 'confirm', title: `Quit ${NAME}`, message: `${unsaved} tab(s) have unsaved changes. They are kept as drafts and come back when you start ${NAME} again.`, confirmLabel: 'Quit', onConfirm: go });
 }
 
 export async function revealFolder(what) {

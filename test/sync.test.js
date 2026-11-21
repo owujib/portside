@@ -263,3 +263,23 @@ test('synced form drops secrets and current values; applying it keeps local ones
   assert.equal(back.variables[0].value, 'cur', 'modified current value kept');
   assert.equal(back.variables[0].initial, 'init2');
 });
+
+test('server admin command: reset a forgotten password, disable and enable an account', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const admin = (...args) => spawnSync(process.execPath, ['sync-server/admin.js', ...args], { env: { ...process.env, SYNC_DATA: syncDir }, encoding: 'utf8' });
+  const list = admin('users');
+  assert.equal(list.status, 0, list.stderr);
+  assert.match(list.stdout, /alice .*Acme \(owner\)/);
+  const login = (password) => api('POST', '/auth/login', { body: { username: 'bob', password } });
+  const reset = admin('reset-password', 'bob', 'bob-new-pass-1');
+  assert.equal(reset.status, 0, reset.stderr);
+  assert.equal((await login('bob-pass-12')).status, 401, 'old password no longer works');
+  const fresh = await login('bob-new-pass-1');
+  assert.equal(fresh.status, 200);
+  assert.equal(admin('disable', 'bob').status, 0);
+  assert.equal((await api('GET', '/me', { token: fresh.body.token })).status, 401, 'sessions end at once');
+  assert.equal((await login('bob-new-pass-1')).status, 401);
+  assert.equal(admin('enable', 'bob').status, 0);
+  assert.equal((await login('bob-new-pass-1')).status, 200);
+  assert.notEqual(admin('disable', 'nobody').status, 0);
+});

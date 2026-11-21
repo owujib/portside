@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 // Full request pipeline: pre-request scripts -> resolve vars -> body -> auth -> send -> test scripts.
 import crypto from 'node:crypto';
 import Handlebars from 'handlebars';
@@ -19,7 +20,18 @@ const hasHeader = (h, name) => h.some(([k]) => k.toLowerCase() === name.toLowerC
 
 export function tlsFor(store) {
   const certs = store.settings.certificates || {};
-  const read = (ref) => (ref?.fileId ? store.readFile(ref.fileId)?.buffer : undefined);
+  // a certificate is an uploaded file ({fileId}) or, from organization defaults, a file on disk ({path})
+  const read = (ref) => {
+    if (ref?.fileId) return store.readFile(ref.fileId)?.buffer;
+    if (ref?.path) {
+      try {
+        return fs.readFileSync(ref.path);
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  };
   const ca = read(certs.ca);
   return (hostname) => {
     const out = {};

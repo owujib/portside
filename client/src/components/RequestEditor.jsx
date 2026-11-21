@@ -15,6 +15,7 @@ import CodePanel from './CodePanel.jsx';
 import { DescriptionEditor } from './DocsView.jsx';
 import { SubTabs, Toggle, IconButton, Splitter, InlineEdit, methodColor, useMenu, Select, Icon } from './ui.jsx';
 import { downloadBlob } from '../api.js';
+import { NAME } from '../brand.js';
 
 export function useChain(tab) {
   const col = useStore((s) => s.collections.find((c) => c.id === tab.collectionId));
@@ -315,7 +316,7 @@ export default function RequestEditor({ tab }) {
                         showAuto
                           ? autoHeaders.map((h) => ({
                               ...h,
-                              description: h.locked ? 'Calculated by Dispatch' : 'Added by Dispatch',
+                              description: h.locked ? `Calculated by ${NAME}` : `Added by ${NAME}`,
                               onToggle: (on) =>
                                 update((d) => {
                                   const k = h.key.toLowerCase();

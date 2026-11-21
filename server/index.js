@@ -45,7 +45,9 @@ const inflight = new Map(); // execId -> AbortController
 
 app.disable('x-powered-by');
 const LOOPBACK = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
-const guard = createGuard({ token: process.env.DISPATCH_TOKEN || '', loopbackOnly: LOOPBACK, port: () => server.address()?.port || PORT });
+// With DISPATCH_AUTH every request must carry the team password, so the server may also answer under another
+// host name, as it does behind a reverse proxy on the same machine (HOST=127.0.0.1, proxy for dispatch.corp.example).
+const guard = createGuard({ token: process.env.DISPATCH_TOKEN || '', loopbackOnly: LOOPBACK && !BASIC, port: () => server.address()?.port || PORT });
 
 if (BASIC) {
   app.use((req, res, next) => {
@@ -430,6 +432,7 @@ app.get('/api/app', (req, res) =>
     logsDir: desktopApp()?.logsDir || null,
     canReveal: !!desktopApp() || LOOPBACK, // opening a folder happens on this machine: never for a network-exposed server
     canQuit: typeof desktopApp()?.quit === 'function',
+    orgDefaults: { file: store.org.file, error: store.org.error, syncServer: store.org.syncServer, settings: Object.keys(store.org.settings) },
   })
 );
 app.post('/api/app/reveal', wrap((req, res) => {

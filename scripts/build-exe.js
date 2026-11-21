@@ -11,13 +11,15 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import * as esbuild from 'esbuild';
+import { loadBranding, binaryName } from './branding.js';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const work = path.join(root, 'build', 'exe');
 const outDir = path.join(root, 'release');
-const exeName = process.platform === 'win32' ? 'Dispatch.exe' : 'Dispatch';
+const brand = loadBranding(); // branding.json
+const exeName = binaryName(brand);
 const outArg = process.argv.indexOf('--out');
 const out = outArg > 0 ? path.resolve(root, process.argv[outArg + 1]) : path.join(outDir, exeName);
 const step = (m) => console.log(`\x1b[38;5;209m▸\x1b[0m ${m}`);
@@ -44,7 +46,7 @@ if (!process.argv.includes('--skip-ui')) {
   step('Building UI');
   sh('npm', ['run', 'build', '--silent']);
 }
-if (!fs.existsSync(path.join(root, 'build', 'icon.ico'))) sh('node', ['scripts/make-icon.js']);
+sh('node', ['scripts/make-icon.js']); // in the branding colour
 
 // 2. bundle the desktop entry + server into one CommonJS file
 step('Bundling server');
@@ -63,6 +65,7 @@ await esbuild.build({
   define: {
     'import.meta.url': '__dispatch_meta_url',
     'process.env.DISPATCH_VERSION_INFO': JSON.stringify(pkg.version),
+    __BRAND__: JSON.stringify({ productName: brand.productName, appFolderName: brand.appFolderName }),
   },
   banner: { js: "const __dispatch_meta_url = require('url').pathToFileURL(__filename).href;" },
 });
@@ -105,11 +108,11 @@ if (process.platform === 'win32') {
     'file-version': v,
     'product-version': v,
     'version-string': {
-      ProductName: 'Dispatch',
-      FileDescription: 'Dispatch API client',
-      CompanyName: 'Dispatch',
-      InternalName: 'Dispatch',
-      OriginalFilename: 'Dispatch.exe',
+      ProductName: brand.productName,
+      FileDescription: `${brand.productName} API client`,
+      CompanyName: brand.companyName,
+      InternalName: brand.productName,
+      OriginalFilename: exeName,
       LegalCopyright: '',
     },
   });

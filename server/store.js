@@ -6,6 +6,7 @@
 // - Each workspace's rows are keyed by workspace id; nothing is shared across workspaces except app settings.
 // - A `changes` log records every document write/delete (used by the optional sync add-on).
 // Legacy JSON data (v0.1/v0.2) is imported automatically on first start and kept as a backup folder.
+import { loadOrgDefaults, mergeDefaults } from './org-defaults.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -86,6 +87,7 @@ export class Store {
     this.cache = new Map(); // wid -> in-memory workspace state (plaintext)
     this.written = new Map(); // `${wid}|${kind}|${id}` -> last JSON written (skip no-op writes)
     this.jars = new Map();
+    this.org = loadOrgDefaults(dir);
     this.db = this.open();
     try {
       this.migrate();
@@ -95,7 +97,7 @@ export class Store {
       this.close();
       throw e;
     }
-    this.settings = { ...defaultSettings(), ...(this.readSetting('app') || {}) };
+    this.loadSettings();
   }
 
   open() {
@@ -637,7 +639,7 @@ export class Store {
     this.written.clear();
     this.jars.clear();
     this.problems = [];
-    this.settings = { ...defaultSettings(), ...(this.readSetting('app') || {}) };
+    this.loadSettings();
     return { restored: file, previousDataSavedAs: path.basename(keep) };
   }
 
@@ -649,9 +651,26 @@ export class Store {
   writeSetting(key, value) {
     this.db.prepare('INSERT INTO settings (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data').run(key, this.enc(value));
   }
+  /** Built-in defaults, then the organization defaults file, then this user's own changes. */
+  baseSettings() {
+    return mergeDefaults(defaultSettings(), this.org?.settings);
+  }
+  loadSettings() {
+    let own = this.readSetting('app') || {};
+    if (!own._v) {
+      // settings saved before v2.0.0 held every value: keep only those the user actually changed
+      const builtIn = defaultSettings();
+      own = Object.fromEntries(Object.entries(own).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(builtIn[k])));
+    }
+    delete own._v;
+    this.settings = { ...this.baseSettings(), ...own };
+  }
   updateSettings(patch) {
     this.settings = { ...this.settings, ...patch };
-    this.writeSetting('app', this.settings);
+    // store only what differs from the defaults, so later changes to the organization defaults still apply
+    const base = this.baseSettings();
+    const own = Object.fromEntries(Object.entries(this.settings).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base[k])));
+    this.writeSetting('app', { ...own, _v: 2 });
     return this.settings;
   }
 

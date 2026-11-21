@@ -1,7 +1,7 @@
 # Dispatch sync server. No npm dependencies: only Node.js and its built-in SQLite.
 FROM node:24-alpine
 WORKDIR /app
-COPY package.json db.js server.js main.js ./
+COPY package.json db.js server.js main.js admin.js ./
 ENV SYNC_DATA=/data SYNC_HOST=0.0.0.0 SYNC_PORT=4800 NODE_ENV=production
 RUN mkdir -p /data && chown node:node /data
 USER node

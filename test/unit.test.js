@@ -260,3 +260,27 @@ test('variables: scripts change current values only; persist/reset; export uses 
   persistValues(env, new Set(['a']));
   assert.equal(env[0].initial, 'x');
 });
+
+test('guard: a team server on the network accepts its own page but not other sites', async () => {
+  const { createGuard } = await import('../server/guard.js');
+  const g = createGuard({ loopbackOnly: false });
+  const run = (headers) => {
+    let status = 200;
+    g.api({ headers }, { status: (s) => ((status = s), { json() {} }) }, () => {});
+    return status;
+  };
+  assert.equal(run({ host: '10.0.0.5:4000' }), 200);
+  assert.equal(run({ host: '10.0.0.5:4000', origin: 'http://10.0.0.5:4000' }), 200, 'same-origin POST from the app page');
+  assert.equal(run({ host: 'dispatch.corp.example', origin: 'https://dispatch.corp.example' }), 200, 'behind a TLS reverse proxy');
+  assert.equal(run({ host: '10.0.0.5:4000', origin: 'http://evil.example' }), 403);
+  // the default (desktop / loopback) mode is unchanged
+  const local = createGuard({ loopbackOnly: true });
+  const runLocal = (headers) => {
+    let status = 200;
+    local.api({ headers }, { status: (s) => ((status = s), { json() {} }) }, () => {});
+    return status;
+  };
+  assert.equal(runLocal({ host: 'evil.example', origin: 'http://evil.example' }), 421, 'DNS rebinding still refused');
+  assert.equal(runLocal({ host: '127.0.0.1:4000', origin: 'http://evil.example' }), 403);
+  assert.equal(runLocal({ host: '127.0.0.1:4000', origin: 'http://127.0.0.1:4000' }), 200);
+});

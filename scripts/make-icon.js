@@ -1,4 +1,4 @@
-// Renders the Dispatch logo (orange circle + white arrow) to build/icon.png (512px) and build/icon.ico.
+// Renders the logo (a circle in branding.json's accentColor + white arrow) to build/icon.png (512px) and build/icon.ico.
 // No image libraries needed: simple anti-aliased rasterizer + PNG/ICO encoders.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,27 @@ import { fileURLToPath } from 'node:url';
 const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'build');
 fs.mkdirSync(out, { recursive: true });
 
-const ORANGE = [255, 108, 55];
+import { loadBranding, hexToRgb } from './branding.js';
+
+const brand = loadBranding();
+// your own icon: "iconPng" (512x512 PNG) and "iconIco" (Windows .ico) in branding.json are used as they are
+if (brand.iconPng || brand.iconIco) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const src = (k) => {
+    const f = path.resolve(root, brand[k] || '');
+    if (!brand[k] || !fs.existsSync(f)) throw new Error(`branding.json: ${k} must point to an existing file (both iconPng and iconIco are needed)`);
+    return f;
+  };
+  const png = src('iconPng');
+  const ico = src('iconIco');
+  fs.mkdirSync(path.join(root, 'build'), { recursive: true });
+  fs.copyFileSync(png, path.join(root, 'build', 'icon.png'));
+  fs.copyFileSync(ico, path.join(root, 'build', 'icon.ico'));
+  fs.copyFileSync(png, path.join(root, 'client', 'public', 'icon.png'));
+  console.log(`icon from branding.json: ${brand.iconPng}, ${brand.iconIco}`);
+  process.exit(0);
+}
+const ORANGE = hexToRgb(brand.accentColor); // branding.json accentColor
 // Logo geometry on a 32x32 grid (same as the SVG favicon): circle r=15 at 16,16; arrow strokes width 3, round caps.
 const SEGMENTS = [
   [9, 16, 20, 16],
@@ -103,4 +123,5 @@ function ico(sizes) {
 
 fs.writeFileSync(path.join(out, 'icon.png'), png(512));
 fs.writeFileSync(path.join(out, 'icon.ico'), ico([256, 64, 48, 32, 24, 16]));
-console.log('wrote build/icon.png and build/icon.ico');
+fs.copyFileSync(path.join(out, 'icon.png'), path.resolve(out, '..', 'client', 'public', 'icon.png')); // the web app icon
+console.log('wrote build/icon.png, build/icon.ico and client/public/icon.png');

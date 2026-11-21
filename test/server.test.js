@@ -43,7 +43,7 @@ const req = (partial) => ({
 
 before(async () => {
   proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DISPATCH_DATA: dataDir, DISPATCH_TOKEN: TOKEN, DISPATCH_NO_DPAPI: '1' }, stdio: 'pipe' });
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 300; i++) { // up to 30 s: a cold start on a busy machine can be slow
     try {
       if ((await fetch(BASE + '/api/health')).ok) break;
     } catch {}
@@ -468,7 +468,8 @@ test('settings: custom CA and client certificate (mutual TLS)', async () => {
     const noClient = await json('POST', `/api/ws/${wid}/send`, { request: req({ url }) });
     assert.ok(noClient.result.error, 'no client certificate: no response');
     // CA and a client certificate for this host
-    await json('PUT', '/api/settings', { certificates: { ca, clients: [{ host: 'localhost', cert: await upload('client.crt'), key: await upload('client.key') }] } });
+    // the CA given as a file on disk (as organization defaults do), the client certificate uploaded
+    await json('PUT', '/api/settings', { certificates: { ca: { path: path.resolve('test', 'fixtures', 'tls', 'ca.crt') }, clients: [{ host: 'localhost', cert: await upload('client.crt'), key: await upload('client.key') }] } });
     const ok = await json('POST', `/api/ws/${wid}/send`, { request: req({ url }) });
     assert.equal(ok.result.response?.status, 200, ok.result.error?.message);
     assert.equal(JSON.parse(Buffer.from(ok.result.response.bodyBase64, 'base64').toString()).client, 'dispatch-client');

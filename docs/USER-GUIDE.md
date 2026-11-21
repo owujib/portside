@@ -1,0 +1,427 @@
+# Dispatch user guide
+
+A step-by-step guide to working with Dispatch, a self-hosted API client in the spirit of Postman. It is written
+for everyone who sends API requests: developers, testers, support engineers. Your administrator may have set up
+parts of it for you (a proxy, a company certificate, a sync server); this guide tells you where.
+
+> The screenshots use a demo **Payments API** collection that is served by Dispatch's own mock server, so you
+> can reproduce every step offline. They were generated from the real app with `scripts/docs-screenshots.mjs`.
+
+**Contents**
+
+1. [Install and start](#1-install-and-start)
+2. [A tour of the window](#2-a-tour-of-the-window)
+3. [Send your first request](#3-send-your-first-request)
+4. [Organize requests in collections](#4-organize-requests-in-collections)
+5. [Use environments and variables](#5-use-environments-and-variables)
+6. [Authorization](#6-authorization)
+7. [Bodies, headers and path variables](#7-bodies-headers-and-path-variables)
+8. [Scripts and tests](#8-scripts-and-tests)
+9. [Read the response](#9-read-the-response)
+10. [Run a whole collection](#10-run-a-whole-collection)
+11. [Mock servers](#11-mock-servers)
+12. [History, search and code snippets](#12-history-search-and-code-snippets)
+13. [Import and export](#13-import-and-export)
+14. [Work with your team (sync)](#14-work-with-your-team-sync)
+15. [Settings](#15-settings)
+16. [The app menu and keyboard shortcuts](#16-the-app-menu-and-keyboard-shortcuts)
+17. [Your data, backups and privacy](#17-your-data-backups-and-privacy)
+18. [Troubleshooting](#18-troubleshooting)
+
+---
+
+## 1. Install and start
+
+You need one of these, depending on what your company gives you:
+
+| You have | Do this |
+| --- | --- |
+| **`Dispatch.exe`** (Windows) or **`Dispatch`** (macOS / Linux) | Double-click it. It opens in its own window. On Windows, if SmartScreen says *Windows protected your PC*, choose **More info → Run anyway** (it is shown for apps that are not signed by a publisher). |
+| **The source folder** | Install [Node.js](https://nodejs.org) 22.13 or newer, then double-click `start.cmd` (Windows) or run `./start.sh` (macOS/Linux). The first start installs and builds for about a minute; later starts take a second. Dispatch opens at `http://localhost:4000`. |
+| **A web address** from your team (for example `https://dispatch.corp.example`) | Open it in your browser and sign in with the user name and password your administrator gave you. |
+
+Starting it a second time just opens another window on the running app. Closing the window (or **File › Quit**)
+stops it.
+
+The first time, you see an empty workspace:
+
+![Dispatch on first start: an empty workspace with "Create collection" and "New HTTP request"](images/01-first-start.png)
+
+## 2. A tour of the window
+
+![The main window with a collection, an open request and its response](images/03-request-response.png)
+
+| Area | What it is |
+| --- | --- |
+| **☰ menu** (top left) | File, Edit, View and Help. Press **Alt** to open it from the keyboard. |
+| **Home / Workspaces** | Switch between workspaces. A workspace holds its own collections, environments and history. |
+| **Search** (Ctrl+K) | Find any request, folder, collection, environment, variable or history entry. |
+| **Sidebar** | Collections, Environments, History, Mock servers and Monitors. Hide it with Ctrl+\\. |
+| **Tabs** | Every open request, folder, collection or environment. A dot means unsaved changes. |
+| **Environment selector** (top right) | Which variable set is used when you send. The eye opens a quick look at its values. |
+| **Request editor** | Method, URL, Send, and the Params / Authorization / Headers / Body / Scripts / Settings / Docs tabs. |
+| **Response** | Body, cookies, headers, test results and timing. Drag the bar between request and response to resize. |
+| **Status bar** | Show/hide sidebar, Console, Cookies, Vault, sync status, keyboard shortcuts. |
+
+## 3. Send your first request
+
+1. Click **New HTTP request** (or press **Ctrl+T**).
+2. Type a URL, for example `http://localhost:4000/echo?hello=world` (Dispatch's built-in echo endpoint, which
+   returns what it receives). Query parameters appear in the **Params** table as you type, and edits in the
+   table update the URL.
+3. Pick a method from the drop-down next to the URL, or type your own (for example `PURGE`).
+4. Press **Send** or **Ctrl+Enter**.
+
+If something is wrong before sending (an empty URL, a variable that is not defined, a space in the URL, a header
+name with invalid characters, JSON that does not parse), a message appears under the URL bar and, for errors, the
+request is not sent.
+
+**Tip:** paste a whole `curl` command into the URL bar. Dispatch turns it into a request with its method,
+headers, authentication and body.
+
+To keep the request, press **Ctrl+S**: choose a name and a collection (or create one).
+
+## 4. Organize requests in collections
+
+A **collection** is a folder of saved requests, with optional sub-folders, and its own variables, authorization,
+scripts and documentation.
+
+![A collection's overview with its documentation and the Run button](images/02-collection-overview.png)
+
+- **Create:** the **+** in the Collections panel, **New › Collection**, or **File › New collection**.
+- **Open:** click a collection or folder to open its settings tab (and expand it). Click a request to open it.
+- **Add items:** right-click a collection or folder: *Add request*, *Add folder*, *Run*, *Rename*, *Duplicate*,
+  *Move…*, *Export*, *Delete*.
+- **Rearrange:** drag requests and folders, also into other collections.
+- **Keyboard:** arrow keys move in the tree, **Enter** opens, **F2** renames, **Ctrl+D** duplicates, **Delete**
+  deletes (with a confirmation).
+- **Examples:** a request can keep saved example responses (**Save › Save response as example**). They appear
+  under the request in the tree, document the API and feed [mock servers](#11-mock-servers).
+
+## 5. Use environments and variables
+
+Variables let one request work against several servers and keep secrets out of URLs. Write `{{name}}` anywhere:
+URL, params, headers, body, auth fields. Defined variables are shown in green, unknown ones in red; hover one to
+see its value and where it comes from.
+
+![The Staging environment: a secret apiKey is masked, a value set by a script is marked as modified](images/12-environment.png)
+
+**Create an environment:** Environments panel → **+**, name it (for example *Staging*), add variables, **Save**.
+**Use it:** pick it in the environment selector (top right), or click the circle next to it in the panel.
+
+Each variable has:
+
+| Column | Meaning |
+| --- | --- |
+| **Type** | `default`, or `secret`: masked on screen, encrypted on disk, never exported or synced unless you ask. |
+| **Initial value** | The shared value: exported, and synced to your team. |
+| **Current value** | Your own value on this computer. Scripts change current values. A changed current value is marked, with buttons to *persist* it as the initial value or *reset* it. |
+
+The eye button next to the selector shows every active value at a glance:
+
+![The environment quick look](images/13-environment-quick-look.png)
+
+**Where a value comes from**, highest priority first (as in Postman): local variables set by a script for one
+run › iteration data from a runner data file › the active **environment** › **collection** variables ›
+**globals**. Dynamic variables generate a value on every send: `{{$guid}}`, `{{$timestamp}}`,
+`{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}` and about 50 more (type `{{$` to see them).
+
+**The vault** (status bar › Vault) stores secrets that belong to you rather than to a workspace. Use them as
+`{{vault:name}}`. Scripts can read them only if you allow it in Settings and for domains you list.
+
+## 6. Authorization
+
+Open the **Authorization** tab of a request, folder or collection and pick a type. Dispatch builds the header (or
+query parameter) when you send; the **Headers** tab shows what was added.
+
+![A collection using Bearer Token with {{apiKey}}](images/10-auth-collection.png)
+
+**Inheritance:** requests and folders are set to *Inherit auth from parent* by default. Set authorization once on
+the collection and every request uses it; the request tells you where it comes from:
+
+![A request inheriting the collection's Bearer token](images/09-auth-inherited.png)
+
+Available types: No auth, Basic, Bearer token, API key (header or query), JWT bearer, Digest, OAuth 1.0,
+OAuth 2.0, AWS Signature, Hawk, NTLM, Akamai EdgeGrid, ASAP (Atlassian).
+
+**OAuth 2.0:** fill in the grant type (authorization code, with or without PKCE, implicit, password, client
+credentials), the URLs and the client details, then **Get New Access Token**. Tokens are kept per request or
+collection with a name and an expiry; with *Auto-refresh* on, an expired token is refreshed before the request is
+sent. For the authorization-code flows a window opens for you to sign in; the callback URL to register with the
+provider is shown in the form.
+
+**Keep secrets in variables:** put `{{apiKey}}` in the token field and the value in a *secret* environment
+variable. Secret fields are masked, encrypted at rest and left out of exports unless you choose to include them.
+
+## 7. Bodies, headers and path variables
+
+![A POST request with a JSON body and the 201 response](images/05-post-body.png)
+
+- **Body** modes: *none*, *form-data* (text fields and file uploads, several files per key), *x-www-form-urlencoded*,
+  *raw* (JSON, XML, HTML, JavaScript, text; **Beautify** formats it), *binary* (a file), *GraphQL* (query and
+  variables, with schema fetching).
+- **Headers:** your headers, plus the ones Dispatch adds automatically (User-Agent, Accept, Content-Type…), shown
+  when you click *N hidden*. Untick an automatic header to stop sending it; Host and Content-Length are always
+  calculated.
+
+![Headers, with the automatically added ones hidden](images/06-headers.png)
+
+- **Path variables:** write `/payments/:id` in the URL and fill `id` in the **Path Variables** table that appears
+  under Params:
+
+![Path variables in the Params tab](images/08-path-variables.png)
+
+- **Settings** (per request): SSL certificate verification, follow redirects (and how many), keep the method and
+  Authorization header across redirects, cookie jar on/off, URL encoding, TLS versions and ciphers, timeout.
+
+## 8. Scripts and tests
+
+Scripts are JavaScript, compatible with Postman's `pm` API. **Pre-request** scripts run before the request is sent
+(set variables, add headers, sign the request); **Post-response** scripts run after it (tests, extract values).
+They exist on collections, folders and requests and run in that order.
+
+![A post-response script with three tests and an environment variable, and the test results](images/11-scripts.png)
+
+```js
+pm.test('Status is 200', () => pm.response.to.have.status(200));
+pm.test('Returns payments', () => pm.expect(pm.response.json().data).to.have.length.above(0));
+pm.environment.set('lastPaymentId', pm.response.json().data[0].id); // used by "Get payment"
+```
+
+- Click a **snippet** on the right to insert common code; press **Ctrl+Space** for `pm.*` autocomplete.
+- `console.log` output goes to the **Console** (status bar, or Ctrl+\`).
+- `pm.sendRequest`, Chai assertions, JSON schema checks, `pm.visualizer`, `require('lodash' | 'crypto-js' | 'chai' |
+  'ajv' | 'uuid' | 'xml2js')` and the older `tests[...]` style all work.
+- An error stops the request and tells you where it is, for example *Pre-request script · Login · line 4*, with a
+  link that opens the script at that line.
+- Scripts run in a separate, locked-down process: they cannot read or write your files or start programs, and a
+  script that never ends is stopped. Only run collections you trust: scripts can still send network requests.
+
+## 9. Read the response
+
+![Test results of a response](images/04-test-results.png)
+
+- **Status, time and size** at the top right; hover them for a breakdown.
+- **Body:** *Pretty* (formatted, foldable), *Raw*, *Preview* (HTML, images, PDF, audio/video), and *Visualize* when a
+  script set a visualizer. **Ctrl+F** searches the body; the filter icon applies a JSONPath such as
+  `$.data[*].id`. Very large bodies (over 10 MB) are not drawn automatically: save them to a file or choose *Show
+  anyway*.
+- **Cookies, Headers, Test Results, Timeline** (DNS, TCP, TLS, time to first byte, download, and every redirect).
+- The clock icon keeps the last 10 responses of each request: open an older one or compare two side by side.
+- When sending fails, Dispatch says why (connection refused, host not found, timeout, certificate problem, script
+  error) and what to try, with **Retry** and **View in Console**.
+
+## 10. Run a whole collection
+
+Open a collection or folder and press **Run** (or right-click › *Run collection*). Choose the environment, the
+requests and their order, iterations, a delay, and optionally a CSV or JSON **data file** (one iteration per row;
+its columns become variables). Results stream in as requests finish:
+
+![The runner after a run: 6 requests, 7 tests passed](images/14-runner.png)
+
+Each run is saved: the collection's **Runs** tab lists them. **Export results** saves a JSON report. To run from
+a terminal or CI pipeline, use the command-line runner:
+
+```bash
+# with files exported from Dispatch (collection › Export, environment › Export)
+npx dispatch run payments.postman_collection.json -e staging.postman_environment.json --reporter-json report.json
+```
+
+It exits with code 1 when a request or test fails, so a pipeline stops. It can also run a collection by name from
+a data folder: `DISPATCH_DATA=<data folder> npx dispatch run "Payments API" -e Staging`.
+
+**Monitors** (sidebar) run a collection on a schedule while Dispatch is running and keep a history with response
+times.
+
+## 11. Mock servers
+
+A mock server answers with the saved examples of a collection, so front-end work and tests can go on before the
+real API exists. Create one from the Mock panel (**+**) or by right-clicking a collection:
+
+![The Payments mock: its URL and the endpoints it serves](images/16-mock-server.png)
+
+Requests to the mock URL are matched by method and path (`:id` and `{{var}}` segments match anything). Send the
+header `x-mock-response-name` or `x-mock-response-code` to pick a specific example. Mock URLs work from any tool on
+this computer (`curl`, your app under development…).
+
+## 12. History, search and code snippets
+
+**History** lists every request you sent, grouped by day. Search it, click an entry to open it again (then
+**Save** it to a collection if you want to keep it), or delete entries. Turn history off in Settings if you prefer.
+
+![History](images/15-history.png)
+
+**Search everything** (Ctrl+K, or the search box at the top) finds requests by name or URL, folders,
+collections, environments, variables and history, and also runs actions:
+
+![Search results for "payment"](images/18-search.png)
+
+**Code snippets:** the `</>` button next to Save shows the request as code: cURL (bash or Windows cmd), PowerShell,
+HTTPie, wget, JavaScript fetch, Node (axios or native), Python, Go, Java, C#, PHP, Ruby, Rust, Swift. *Replace
+variables* fills in their current values. **Ctrl+Shift+C** copies the request as cURL.
+
+![The cURL snippet of the Create payment request](images/07-code-snippet.png)
+
+## 13. Import and export
+
+**Import** (Ctrl+O, the Import button, or **File › Import**) accepts a file, pasted text or a link:
+
+![The import dialog](images/17-import.png)
+
+| Format | Notes |
+| --- | --- |
+| Postman collections v2.0 / v2.1 | Folders, auth, scripts, examples, variables |
+| Postman environments, globals, data dumps | A data dump brings a whole Postman account export |
+| OpenAPI 3.x, Swagger 2.0 (JSON or YAML) | Folders by tag, path variables, example bodies |
+| Insomnia v4, HAR, cURL | |
+| Dispatch workspace backup | Everything in a workspace |
+
+**Export:** right-click a collection › *Export* (Postman v2.1, so it opens in Postman too), an environment ›
+*Export*, or a whole workspace from **File › Workspaces and export** or Settings › Data. Secrets are left out
+unless you tick *Include secrets*.
+
+## 14. Work with your team (sync)
+
+Dispatch keeps everything on your computer. If your company runs a **Dispatch sync server**, you can share
+workspaces with colleagues or between your own computers. Nothing is shared until you link a workspace, and you
+choose who sees it.
+
+The status bar always tells you where you stand: *Local only*, *Synced*, *N changes not synced*, *Syncing…*,
+*N sync conflicts*, *Sync failed* or *Signed out*. Click it to open the Sync window.
+
+![Sync window of a workspace that is not linked yet](images/26-sync-local-only.png)
+
+### Connect
+
+1. Click **Connect to a sync server** and enter the address your administrator gave you (it may already be filled
+   in), then **Check**.
+2. **Sign in** with your user name and password. On a brand-new server, the first person creates the first
+   account instead: it becomes the owner of the organization.
+
+![Connecting to a new sync server: creating the first account](images/27-sync-setup.png)
+
+Your password is not stored; the computer keeps an encrypted session token. Dispatch warns you if the address
+uses plain `http://` over the network.
+
+### Share a workspace
+
+1. In the workspace you want to share, open the Sync window and click **Link workspace**. It becomes a workspace
+   on the server that **only you** can see.
+
+![A linked workspace: shared, synced, with automatic sync and secret sharing options](images/28-sync-linked.png)
+
+2. Open **Sharing** and give access to a person, a team or the whole organization: **Can view** (read only),
+   **Can edit**, or **Admin** (can also share).
+
+![Sharing the workspace with a team](images/29-sync-sharing.png)
+
+3. Colleagues open it from **This workspace › Open a workspace from the server**. It appears as a new workspace on
+   their computer.
+
+### Day to day
+
+- Press **Sync now**, or turn on **Sync automatically** (a few seconds after you change something, and every 30
+  seconds).
+- Changes to different requests, or to different parts of one request, are combined automatically.
+- If you and a colleague changed the **same thing**, nothing is overwritten. The status bar shows a conflict; open
+  it, **Compare** the two versions, and choose **Keep mine**, **Keep theirs** or **Keep both** (yours is added as
+  a copy):
+
+![A conflict: the same URL changed on both computers, compared side by side](images/31-sync-conflict.png)
+
+- **History** in the Sync window shows every change on the server: who, when, from which computer.
+
+### What is shared, and what is not
+
+Shared: collections, environments and globals (variables' **initial** values). Never shared: secret values (each
+person keeps their own), current values, OAuth tokens, history, saved responses, cookies, the vault. If your team
+wants to share secret values, turn on **Share secret values** for the workspace and agree on a passphrase: values
+are then encrypted on your computer and the server cannot read them. Teammates enter the same passphrase.
+
+Admins manage members and teams in the **Organization** tab:
+
+![The Organization tab](images/30-sync-organization.png)
+
+## 15. Settings
+
+Open with **Ctrl+,**, the gear menu or **File › Settings**. If your company provides defaults (proxy, certificate,
+timeouts), a note at the top says so; what you change is kept for you.
+
+![Settings: General](images/21-settings-general.png)
+
+| Tab | What you can set |
+| --- | --- |
+| **General** | Theme, request timeout, maximum response size, SSL verification, redirects, the no-cache and User-Agent headers, whether scripts may persist variables or use the vault, history on/off |
+| **Proxy** | An HTTP/HTTPS proxy with optional user name and password, and hosts that bypass it (`*.corp.example` allowed) |
+| **Certificates** | A CA certificate to trust (for company or self-signed certificates), and client certificates per host (PEM certificate + key, or PFX + passphrase) for mutual TLS |
+| **Data** | Where your data is, backups (create, restore), export of the whole workspace |
+
+![Settings: Proxy](images/22-settings-proxy.png)
+
+![Settings: Certificates](images/23-settings-certificates.png)
+
+## 16. The app menu and keyboard shortcuts
+
+The **☰** menu at the top left (or **Alt**) has everything in one place:
+
+![The app menu: File](images/19-app-menu.png)
+
+![The app menu: View, with zoom and full screen](images/20-app-menu-view.png)
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Enter | Send (also from inside the body and script editors) |
+| Ctrl+S | Save |
+| Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+Shift+T | Reopen the last closed tab |
+| Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1…9 | Switch tabs |
+| Ctrl+L | Focus the URL bar |
+| Ctrl+K | Search everything |
+| Ctrl+F | Find in the response |
+| Ctrl+O | Import |
+| Ctrl+, | Settings |
+| Ctrl+\\ | Show/hide the sidebar |
+| Ctrl+\` | Console |
+| Ctrl+Shift+C | Copy the request as cURL |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / actual size |
+| Ctrl+/ | List of all shortcuts |
+| Alt | Open the app menu |
+| Ctrl+Q | Quit (desktop app) |
+
+On macOS use ⌘ instead of Ctrl.
+
+## 17. Your data, backups and privacy
+
+- Everything is stored in one database on your computer (**Help › Open data folder**). Secrets, history, saved
+  responses and run results are encrypted; on Windows the key is protected by your Windows account.
+- A backup is made automatically once a day (the last 5 are kept), before every upgrade and before a restore.
+  Restore one from **Settings › Data**:
+
+![Settings: Data, with backups](images/24-settings-data.png)
+
+- Unsaved changes survive closing the window and restarting: they come back as drafts.
+- **Moving to a new computer:** export your workspaces with *Include secrets* (Settings › Data or File ›
+  Workspaces and export) and import them there, or use a sync server. Copying the data folder alone is not enough
+  on Windows: the secrets are tied to your Windows account.
+- Dispatch contacts nothing on its own: no telemetry, no update checks, no cloud. Only the requests you send, and
+  the sync server if you connect to one.
+
+## 18. Troubleshooting
+
+| You see | What to do |
+| --- | --- |
+| *Connection refused* | Nothing is listening at that host and port: is the service running, is the port right? |
+| *Host not found* | A typo, a VPN you are not connected to, or a variable that resolves to the wrong value (hover it). |
+| *SSL error* | A company or self-signed certificate: add the CA in **Settings › Certificates** (ask IT for the file), or, for a quick test only, turn off SSL verification in the request's Settings. |
+| *Unresolved variable* | Select the environment that defines it, or add it (hover the red variable to add it in place). |
+| *Request timed out* | Raise the timeout in the request's Settings or in Settings › General. |
+| Requests work in the browser but not here | You may need the company proxy: Settings › Proxy. |
+| *Dispatch is not responding* | The app was closed or crashed. Start it again and reload the window (Ctrl+R). |
+| *Session expired* | Dispatch was restarted: open it again from its window or start menu entry. |
+| Sync says *Signed out* | Your session ended (for example after a password change): sign in again in the Sync window. |
+| Something else | **Help › About** shows the version and the data and log folders; **Copy details** gives your administrator what they need. |
+
+![Help › About, with Copy details](images/25-about.png)
+
+**About this guide:** the screenshots come from `scripts/docs-screenshots.mjs`. After customizing or upgrading
+Dispatch, run it again to refresh them (see [CUSTOMIZING.md](CUSTOMIZING.md)).

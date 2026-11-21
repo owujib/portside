@@ -2,6 +2,8 @@
 
 A self-hosted API client in the spirit of Postman (version 2). Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account; an optional sync server you host yourself can share workspaces with a team (see [docs/SYNC.md](docs/SYNC.md)). Data is stored in a local SQLite database under `./data`, with secrets encrypted.
 
+**Documentation:** [user guide](docs/USER-GUIDE.md) · [self-hosting for companies](docs/SELF-HOSTING.md) · [customizing](docs/CUSTOMIZING.md) · [all docs](docs/README.md)
+
 ## Quick start
 
 Needs [Node.js](https://nodejs.org) 22.13 or newer.
@@ -67,6 +69,7 @@ Environment variables:
 | `HOST` | `127.0.0.1` | Bind address. Only change it if you set `DISPATCH_AUTH` too |
 | `DISPATCH_DATA` | `./data` | Where workspaces, history, cookies and uploaded files are stored |
 | `DISPATCH_AUTH` | (none) | `user:pass`. Requires HTTP basic auth for the whole UI/API (mock URLs stay open) |
+| `DISPATCH_DEFAULTS` | (none) | Organization defaults file (proxy, CA, sync server…), see [docs/CUSTOMIZING.md](docs/CUSTOMIZING.md#2-organization-defaults) |
 
 Try it offline: import `examples/demo.postman_collection.json`, create an environment with `baseUrl = http://localhost:4000`, and run it. It targets the built-in `/echo` endpoint.
 
@@ -219,6 +222,8 @@ server/sync    Sync client: synced form, three-way merge, sync engine
 sync-server/   Optional self-hosted sync server (no dependencies, Dockerfile)
 docs/SYNC.md   Sync guide, security model and protocol
 docs/QA-REPORT.md  How v2 was verified, bugs fixed, what is not verified
+docs/USER-GUIDE.md, SELF-HOSTING.md, CUSTOMIZING.md   Guides (screenshots in docs/images, made by scripts/docs-screenshots.mjs)
+branding.json      Product name, colours, icon for builds
 bin/cli.js     Command-line runner
 test/          node:test unit and end-to-end tests  (npm test)
 examples/      Demo collection

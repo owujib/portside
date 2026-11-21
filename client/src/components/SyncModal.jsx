@@ -8,6 +8,7 @@ import { json } from '@codemirror/lang-json';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { useStore } from '../store.js';
 import { api } from '../api.js';
+import { appInfo } from '../appActions.js';
 import { Modal, Select, Toggle, SubTabs, Icon } from './ui.jsx';
 
 const ago = (ts) => {
@@ -84,6 +85,10 @@ function AccountTab({ sync, onDone }) {
   const [busy, run] = useAction();
   const [server, setServer] = useState(sync.account?.server || '');
   const [probe, setProbe] = useState(null);
+  // the company's sync server, from organization defaults (dispatch-defaults.json)
+  useEffect(() => {
+    appInfo().then((i) => i.orgDefaults?.syncServer && setServer((cur) => cur || i.orgDefaults.syncServer), () => {});
+  }, []);
   const [f, setF] = useState({ username: sync.account?.user?.username || '', password: '', org: '', name: '', setupToken: '' });
   const set = (p) => setF({ ...f, ...p });
   if (sync.account && !sync.expired)

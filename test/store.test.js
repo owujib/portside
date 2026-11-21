@@ -163,3 +163,30 @@ test('migration 2 upgrades an existing v1 database and run history is capped per
   s2.close();
   rm(dir);
 });
+
+test('organization defaults: applied under user changes, and later updates still reach untouched settings', async () => {
+  const dir = tmp();
+  const key = crypto.randomBytes(32);
+  const orgFile = path.join(dir, 'dispatch-defaults.json');
+  const write = (o) => fs.writeFileSync(orgFile, JSON.stringify(o));
+  write({ settings: { requestTimeout: 30000, proxy: { enabled: true, url: 'http://proxy.corp:3128' }, certificates: { ca: { path: 'C:/corp/ca.pem', name: 'Corporate CA' } } }, syncServer: 'https://sync.corp' });
+  let s = new Store(dir, { key });
+  assert.equal(s.org.syncServer, 'https://sync.corp');
+  assert.equal(s.settings.requestTimeout, 30000);
+  assert.equal(s.settings.proxy.url, 'http://proxy.corp:3128');
+  assert.equal(s.settings.proxy.bypass, 'localhost,127.0.0.1', 'nested values not in the file keep their built-in default');
+  assert.equal(s.settings.certificates.ca.path, 'C:/corp/ca.pem');
+  s.updateSettings({ requestTimeout: 5000 }); // the user changes one setting
+  s.close();
+  write({ settings: { requestTimeout: 60000, proxy: { enabled: true, url: 'http://proxy2.corp:3128' } } }); // IT updates the file
+  s = new Store(dir, { key });
+  assert.equal(s.settings.requestTimeout, 5000, "the user's own change wins");
+  assert.equal(s.settings.proxy.url, 'http://proxy2.corp:3128', 'untouched settings follow the updated file');
+  s.close();
+  // a broken file is reported, not fatal
+  fs.writeFileSync(orgFile, '{ not json');
+  s = new Store(dir, { key });
+  assert.match(s.org.error, /Could not read/);
+  assert.equal(s.settings.requestTimeout, 5000);
+  s.close();
+});

@@ -1,3 +1,4 @@
+import { NAME } from './brand.js';
 const fail = (message, code) => Object.assign(new Error(message), { code });
 
 async function call(method, url, body) {
@@ -10,7 +11,7 @@ async function call(method, url, body) {
     });
   } catch {
     // the request never reached Dispatch's own local server (app closed, restarted or crashed)
-    throw fail('Dispatch is not responding: its local server could not be reached', 'DISPATCH_OFFLINE');
+    throw fail(`${NAME} is not responding: its local server could not be reached`, 'DISPATCH_OFFLINE');
   }
   const text = await res.text();
   let data;

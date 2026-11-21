@@ -7,6 +7,7 @@ import { useStore } from '../store.js';
 import { Icon, Modal } from './ui.jsx';
 import { keyLabel } from '../shortcuts.js';
 import { ZOOM, appInfo, quitApp, revealFolder as reveal } from '../appActions.js';
+import { NAME } from '../brand.js';
 
 const edit = (cmd) => () => document.execCommand(cmd);
 async function paste() {
@@ -42,7 +43,7 @@ function sections(s, info) {
         { label: 'Save', keys: 'mod+s', run: () => s.saveTab(), disabled: !active },
         { label: 'Close tab', keys: 'mod+w', run: () => s.closeTab(s.activeTabId), disabled: !active },
         info?.canQuit && { divider: true },
-        info?.canQuit && { label: 'Quit Dispatch', keys: 'mod+q', run: () => quitApp() },
+        info?.canQuit && { label: `Quit ${NAME}`, keys: 'mod+q', run: () => quitApp() },
       ],
     },
     {
@@ -83,7 +84,7 @@ function sections(s, info) {
         info?.canReveal && { label: 'Open data folder', run: () => reveal('data') },
         info?.canReveal && info?.logsDir && { label: 'Open logs folder', run: () => reveal('logs') },
         info?.canReveal && { divider: true },
-        { label: 'About Dispatch', run: () => s.openModal({ type: 'about' }) },
+        { label: `About ${NAME}`, run: () => s.openModal({ type: 'about' }) },
       ],
     },
   ].map((sec) => ({ ...sec, items: sec.items.filter(Boolean) }));
@@ -243,10 +244,10 @@ export function AboutModal({ close }) {
       <td>{action}</td>
     </tr>
   );
-  const diag = info ? `Dispatch ${info.version} (${info.desktop ? 'desktop app' : 'server'})\nNode ${info.node} on ${info.platform}\nData: ${info.dataDir}${info.logsDir ? `\nLogs: ${info.logsDir}` : ''}` : '';
+  const diag = info ? `${NAME} ${info.version} (${info.desktop ? 'desktop app' : 'server'})\nNode ${info.node} on ${info.platform}\nData: ${info.dataDir}${info.logsDir ? `\nLogs: ${info.logsDir}` : ''}` : '';
   return (
     <Modal
-      title="About Dispatch"
+      title={`About ${NAME}`}
       onClose={close}
       width={560}
       footer={
