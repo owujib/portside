@@ -1,6 +1,6 @@
 # Dispatch
 
-A self-hosted API client in the spirit of Postman. Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account. Data is stored in a local SQLite database under `./data`, with secrets encrypted.
+A self-hosted API client in the spirit of Postman. Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account; an optional sync server you host yourself can share workspaces with a team (see [docs/SYNC.md](docs/SYNC.md)). Data is stored in a local SQLite database under `./data`, with secrets encrypted.
 
 ## Quick start
 
@@ -180,9 +180,13 @@ Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations
 - The server binds to `127.0.0.1` by default. If you expose it on a network, set `DISPATCH_AUTH`, since anyone who can reach it can make requests from that machine.
 - Secrets are stored in plain JSON in the data directory.
 
+## Optional sync server
+
+`sync-server/` is a separate, dependency-free server you can run yourself (`node sync-server/main.js` or `docker compose up -d` in that folder) to share workspaces between computers and with a team: organizations, teams, per-workspace roles, private-by-default workspaces, automatic merging, conflict resolution and change history. Secret values are never sent unless you turn on end-to-end encrypted sharing with a passphrase. See [docs/SYNC.md](docs/SYNC.md).
+
 ## Not included (yet)
 
-- Anything cloud: sync, team sharing, comments, public API network, published documentation
+- Hosted cloud services: comments, public API network, published documentation (team sharing is available through the optional self-hosted [sync server](docs/SYNC.md))
 - gRPC, Socket.IO, MQTT, Postman Flows, API design/spec editor, Postbot
 - NTLM, Akamai EdgeGrid and ASAP auth
 - Proxy/interceptor capture of browser traffic
@@ -194,6 +198,9 @@ server/        Express API, HTTP engine, auth, pm.* sandbox, runner, mocks, moni
 server/convert Postman / OpenAPI / Insomnia / HAR / cURL importers and Postman exporter
 shared/        Data model, URL + variable helpers, cURL parser, code generators (used by server and UI)
 client/        React UI (Vite)
+server/sync    Sync client: synced form, three-way merge, sync engine
+sync-server/   Optional self-hosted sync server (no dependencies, Dockerfile)
+docs/SYNC.md   Sync guide, security model and protocol
 bin/cli.js     Command-line runner
 test/          node:test unit and end-to-end tests  (npm test)
 examples/      Demo collection

@@ -224,7 +224,7 @@ export function createSyncServer({ dataDir, setupToken = process.env.SYNC_SETUP_
     try {
       if (url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/plain' });
-        return res.end(`Dispatch sync server ${VERSION} (protocol ${PROTOCOL}). Point Dispatch at this address in Settings > Sync.\n`);
+        return res.end(`Dispatch sync server ${VERSION} (protocol ${PROTOCOL}). In Dispatch, click Sync in the status bar and enter this address.\n`);
       }
       const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
       if (!r) return send(routes.some((x) => x.re.test(url.pathname)) ? 405 : 404, { error: 'Not found' });

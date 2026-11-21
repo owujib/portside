@@ -250,6 +250,8 @@ export class SyncEngine {
       return 'conflict';
     }
     const base = this.store.syncBase(wid, kind, id);
+    // our own push coming back in the feed: nothing new (local edits since then are pushed as usual)
+    if (base && base.rev === rd.rev && !!base.deleted === !!rd.deleted) return 'same';
     const baseData = base && !base.deleted ? base.data : null;
     const local = this.localDoc(wid, kind, id);
     const localData = local ? toSynced(local, { key: this.key(link), prev: baseData ?? remoteData }) : null;
@@ -300,7 +302,7 @@ export class SyncEngine {
   }
   async #sync(wid, { reason = 'manual' } = {}) {
     const a = this.account();
-    if (!a) throw new SyncError(this.store.readSetting('syncAccount')?.data ? 'Signed out of the sync server: sign in again in Settings › Sync' : 'Not connected to a sync server', 409);
+    if (!a) throw new SyncError(this.store.readSetting('syncAccount')?.data ? 'Signed out of the sync server: sign in again from Sync in the status bar' : 'Not connected to a sync server', 409);
     let link = this.link(wid);
     if (!link) throw new SyncError('This workspace is not linked to the sync server', 404);
     if (link.server !== a.server) throw new SyncError(`This workspace is linked to ${link.server}, but you are signed in to ${a.server}`, 409);

@@ -141,6 +141,13 @@ test('edits to different requests of one collection merge automatically', async 
   assert.equal(bob.store.get(bob.wid, 'collections', 'col1').auth.token, 'BOB-OWN-TOKEN');
   assert.equal(alice.store.get(alice.wid, 'collections', 'col1').items.find((i) => i.id === 'r2').auth.tokens[0].accessToken, 'ALICE-TOKEN-LIST');
   assert.ok(!raw(syncDir).includes('BOB-OWN-TOKEN'));
+  // a local edit after our own push: the push coming back in the feed is not counted as a merge
+  for (const description of ['Orders endpoints', 'Orders endpoints (v2)']) {
+    alice.store.put(alice.wid, 'collections', { ...alice.store.get(alice.wid, 'collections', 'col1'), description });
+    const again = await alice.engine.sync(alice.wid);
+    assert.deepEqual([again.pulled, again.merged, again.pushed], [0, 0, 1], description);
+  }
+  await bob.engine.sync(bob.wid);
 });
 
 test('the same field changed on both sides is a conflict until resolved', async () => {
