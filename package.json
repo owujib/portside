@@ -15,7 +15,8 @@
     "start": "node server/index.js",
     "cli": "node bin/cli.js",
     "test": "node --test \"test/*.test.js\"",
-    "docs:screenshots": "node scripts/docs-screenshots.mjs"
+    "docs:screenshots": "node scripts/docs-screenshots.mjs",
+    "docs:site": "node scripts/build-docs-site.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",

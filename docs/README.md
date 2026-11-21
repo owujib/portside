@@ -6,6 +6,9 @@ lets teams share workspaces. Nothing goes to a cloud service.
 
 ![Dispatch with the demo Payments API collection](images/03-request-response.png)
 
+> **Prefer a web page?** Open [`site/index.html`](site/index.html) in your browser: the same guides with navigation,
+> search, light/dark theme and zoomable screenshots. Rebuild it after editing the guides with `npm run docs:site`.
+
 ## Where to start
 
 | You are… | Read |

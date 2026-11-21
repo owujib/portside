@@ -2,7 +2,7 @@
 
 A self-hosted API client in the spirit of Postman (version 2). Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account; an optional sync server you host yourself can share workspaces with a team (see [docs/SYNC.md](docs/SYNC.md)). Data is stored in a local SQLite database under `./data`, with secrets encrypted.
 
-**Documentation:** [user guide](docs/USER-GUIDE.md) · [self-hosting for companies](docs/SELF-HOSTING.md) · [customizing](docs/CUSTOMIZING.md) · [all docs](docs/README.md)
+**Documentation:** [user guide](docs/USER-GUIDE.md) · [self-hosting for companies](docs/SELF-HOSTING.md) · [customizing](docs/CUSTOMIZING.md) · [all docs](docs/README.md) · [HTML version](docs/site/index.html)
 
 ## Quick start
 
