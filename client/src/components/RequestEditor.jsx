@@ -16,6 +16,7 @@ import { DescriptionEditor } from './DocsView.jsx';
 import { SubTabs, Toggle, IconButton, Splitter, InlineEdit, methodColor, useMenu, Select, Icon } from './ui.jsx';
 import { downloadBlob } from '../api.js';
 import { NAME } from '../brand.js';
+import { RoleBanner, useCollectionRole, canRole, roleLabel } from './CollectionAccess.jsx';
 
 export function useChain(tab) {
   const col = useStore((s) => s.collections.find((c) => c.id === tab.collectionId));
@@ -137,7 +138,11 @@ export default function RequestEditor({ tab }) {
   const issues = useMemo(() => validateRequest(draft, (n) => !!vars.lookup(n)), [draft, vars]);
   const [attempted, setAttempted] = useState(false);
   const shownIssues = issues.filter((i) => attempted || !(i.field === 'url' && i.level === 'error' && !String(draft.url).trim()));
+  const role = useCollectionRole(tab.collectionId);
+  const canSend = canRole(role, 'send');
+  const canSave = canRole(role, 'edit');
   const sendNow = () => {
+    if (!canSend) return useStore.getState().toast('You are a Viewer of this collection: you can read its requests but not send them', 'error');
     setAttempted(true);
     if (issues.some((i) => i.level === 'error')) return;
     send(tab.id);
@@ -176,7 +181,7 @@ export default function RequestEditor({ tab }) {
             right={
               <div className="row gap">
                 <div className="split-btn">
-                <button className="btn btn-sm btn-secondary" onClick={() => saveTab(tab.id)} title="Save (Ctrl+S)">
+                <button className="btn btn-sm btn-secondary" disabled={!canSave} onClick={() => saveTab(tab.id)} title={canSave ? 'Save (Ctrl+S)' : `${roleLabel(role)}s cannot change this collection`}>
                   <Icon name="save" size={13} /> Save
                 </button>
                 <button
@@ -217,7 +222,7 @@ export default function RequestEditor({ tab }) {
               </button>
             ) : (
               <div className="split-btn">
-                <button className="btn btn-send" onClick={sendNow} title="Send (Ctrl+Enter)">
+                <button className="btn btn-send" disabled={!canSend} onClick={sendNow} title={canSend ? 'Send (Ctrl+Enter)' : 'Viewers cannot send requests of this collection'}>
                   Send
                 </button>
                 <button
@@ -247,6 +252,7 @@ export default function RequestEditor({ tab }) {
               </div>
             )}
           </div>
+          <RoleBanner collectionId={tab.collectionId} name={chain[0]?.name} />
           {shownIssues.length > 0 && (
             <ul className="req-issues" aria-live="polite">
               {shownIssues.slice(0, 3).map((x, n) => (

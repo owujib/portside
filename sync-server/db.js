@@ -20,10 +20,21 @@ const MIGRATIONS = [
    CREATE TABLE revisions (wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL, data TEXT, ts INTEGER NOT NULL, user_id TEXT, device TEXT, PRIMARY KEY (wid, kind, id, rev));
    CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, ts INTEGER NOT NULL, user_id TEXT, device TEXT, kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, op TEXT NOT NULL, name TEXT);
    CREATE INDEX events_wid ON events (wid, seq);`,
+  // 2: who may use each collection. Collections that already exist stay "open" (they follow the workspace role),
+  //    so upgrading locks nobody out; collections created from now on start "closed" (members only).
+  `CREATE TABLE coll_access (wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, doc_id TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY (wid, doc_id));
+   CREATE TABLE coll_grants (wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, doc_id TEXT NOT NULL, type TEXT NOT NULL, principal TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (wid, doc_id, type, principal));
+   INSERT INTO coll_access (wid, doc_id, mode) SELECT wid, id, 'open' FROM docs WHERE kind = 'collections';`,
 ];
 export const REVISIONS_KEPT = 50;
 export const ORG_ROLES = ['member', 'admin', 'owner'];
-export const WS_ROLES = ['viewer', 'editor', 'admin'];
+// "guest": no role on the workspace itself, but added to one of its collections (sees only those collections,
+// plus the workspace's environments and globals, read only). It is never granted directly.
+export const WS_ROLES = ['guest', 'viewer', 'editor', 'admin'];
+export const GRANT_WS_ROLES = ['viewer', 'editor', 'admin'];
+// collection roles: viewer reads; tester also sends and runs requests; editor also changes; admin also manages access and deletes
+export const COLL_ROLES = ['viewer', 'tester', 'editor', 'admin'];
+export const COLL_MODES = ['closed', 'open'];
 export const SYNC_KINDS = ['collections', 'environments', 'globals'];
 const rank = (list, r) => list.indexOf(r);
 export const id = () => crypto.randomBytes(9).toString('base64url');
@@ -151,19 +162,97 @@ export class SyncDb {
     if (!w) return null;
     if (w.owner_id === userId) return 'admin';
     if (!this.orgRole(w.org_id, userId)) return null; // removed from the organization: no access at all
+    const role = this.bestGrant('grants', 'wid = ?', [wid], w.org_id, userId, GRANT_WS_ROLES);
+    if (role) return role;
+    return this.bestGrant('coll_grants', 'wid = ?', [wid], w.org_id, userId, COLL_ROLES) ? 'guest' : null;
+  }
+  /** Highest role a user gets from grant rows given to them, to one of their teams, or to the whole organization. */
+  bestGrant(table, where, args, orgId, userId, roles) {
     let best = null;
-    const consider = (r) => r && (!best || rank(WS_ROLES, r) > rank(WS_ROLES, best)) && (best = r);
-    consider(this.q("SELECT role FROM grants WHERE wid = ? AND type = 'user' AND principal = ?").get(wid, userId)?.role);
-    for (const g of this.q("SELECT g.role FROM grants g JOIN teams t ON t.id = g.principal AND t.org_id = ? JOIN team_members tm ON tm.team_id = t.id WHERE g.wid = ? AND g.type = 'team' AND tm.user_id = ?").all(w.org_id, wid, userId)) consider(g.role);
-    consider(this.q("SELECT role FROM grants WHERE wid = ? AND type = 'org' AND principal = ?").get(wid, w.org_id)?.role);
+    for (const g of this.q(`SELECT type, principal, role FROM ${table} WHERE ${where}`).all(...args)) {
+      const applies = g.type === 'user' ? g.principal === userId : g.type === 'org' ? g.principal === orgId : g.type === 'team' && this.inTeam(g.principal, orgId, userId);
+      if (applies && roles.includes(g.role) && (!best || rank(roles, g.role) > rank(roles, best))) best = g.role;
+    }
     return best;
+  }
+  inTeam(teamId, orgId, userId) {
+    return !!this.q('SELECT 1 FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE tm.team_id = ? AND t.org_id = ? AND tm.user_id = ?').get(teamId, orgId, userId);
   }
   /** 404 rather than 403 when there is no access at all, so private workspaces are not even revealed. */
   requireWs(wid, userId, min = 'viewer') {
     const r = this.wsRole(wid, userId);
     if (!r) throw httpError(404, 'Workspace not found');
-    if (rank(WS_ROLES, r) < rank(WS_ROLES, min)) throw httpError(403, min === 'editor' ? 'You can view this workspace but not change it' : 'Needs the admin role on this workspace');
+    if (rank(WS_ROLES, r) < rank(WS_ROLES, min)) throw httpError(403, min === 'editor' ? 'You can view this workspace but not change it' : min === 'viewer' ? 'You were only added to some collections of this workspace' : 'Needs the admin role on this workspace');
     return r;
+  }
+
+  // ---------------- collection access ----------------
+  /**
+   * Role of a user on one collection. Workspace admins manage every collection. An "open" collection follows the
+   * workspace role (viewer -> tester, editor -> editor); a "closed" one only gives access to its members.
+   * Explicit collection grants add to either. null = the user may not see it at all.
+   */
+  collRole(wid, docId, userId, ws = this.wsRole(wid, userId)) {
+    if (!ws) return null;
+    if (ws === 'admin') return 'admin';
+    const w = this.q('SELECT org_id FROM workspaces WHERE id = ?').get(wid);
+    const mode = this.q('SELECT mode FROM coll_access WHERE wid = ? AND doc_id = ?').get(wid, docId)?.mode || 'open';
+    const granted = this.bestGrant('coll_grants', 'wid = ? AND doc_id = ?', [wid, docId], w.org_id, userId, COLL_ROLES);
+    const inherited = mode === 'open' ? { viewer: 'tester', editor: 'editor' }[ws] || null : null;
+    return [inherited, granted].filter(Boolean).sort((a, b) => rank(COLL_ROLES, b) - rank(COLL_ROLES, a))[0] || null;
+  }
+  collAccess(wid, docId) {
+    return {
+      mode: this.q('SELECT mode FROM coll_access WHERE wid = ? AND doc_id = ?').get(wid, docId)?.mode || 'open',
+      grants: this.q('SELECT type, principal, role FROM coll_grants WHERE wid = ? AND doc_id = ? ORDER BY type, principal').all(wid, docId),
+    };
+  }
+  setCollAccess(wid, docId, { mode, grants }, user, device) {
+    const w = this.q('SELECT org_id FROM workspaces WHERE id = ?').get(wid);
+    if (!COLL_MODES.includes(mode)) throw httpError(400, 'mode is "closed" (members only) or "open" (everyone in the workspace)');
+    const clean = this.cleanGrants(w.org_id, grants, COLL_ROLES);
+    const doc = this.q("SELECT rev, data FROM docs WHERE wid = ? AND kind = 'collections' AND id = ?").get(wid, docId);
+    this.tx(() => {
+      this.q('INSERT INTO coll_access (wid, doc_id, mode) VALUES (?, ?, ?) ON CONFLICT(wid, doc_id) DO UPDATE SET mode = excluded.mode').run(wid, docId, mode);
+      this.q('DELETE FROM coll_grants WHERE wid = ? AND doc_id = ?').run(wid, docId);
+      for (const g of clean) this.q('INSERT INTO coll_grants (wid, doc_id, type, principal, role) VALUES (?, ?, ?, ?, ?)').run(wid, docId, g.type, g.principal, g.role);
+      this.touch(wid, [docId], user?.id, device, 'access', doc ? JSON.parse(doc.data || '{}').name : null);
+    });
+    return this.collAccess(wid, docId);
+  }
+  cleanGrants(orgId, grants, roles) {
+    const clean = [];
+    for (const g of grants || []) {
+      if (!roles.includes(g.role)) throw httpError(400, 'Unknown role ' + g.role);
+      if (g.type === 'org') {
+        if (g.principal !== orgId) throw httpError(400, "Only the workspace's own organization can be given access");
+      } else if (g.type === 'team') {
+        if (this.team(g.principal)?.org_id !== orgId) throw httpError(400, 'Unknown team');
+      } else if (g.type === 'user') {
+        if (!this.orgRole(orgId, g.principal)) throw httpError(400, 'That user is not in this organization');
+      } else throw httpError(400, 'Unknown grant type');
+      if (!clean.some((x) => x.type === g.type && x.principal === g.principal)) clean.push({ type: g.type, principal: g.principal, role: g.role });
+    }
+    return clean;
+  }
+  /**
+   * Who sees which collection changed (sharing, teams, members, collection access): move those collections to the
+   * end of the change feed so every client re-reads them, gaining or dropping them. op "touch" is not shown in history.
+   */
+  touch(wid, docIds, userId = null, device = null, op = 'touch', name = null) {
+    const now = Date.now();
+    for (const docId of docIds) {
+      const d = this.q("SELECT rev, data FROM docs WHERE wid = ? AND kind = 'collections' AND id = ?").get(wid, docId);
+      if (!d) continue;
+      const seq = Number(this.q("INSERT INTO events (wid, ts, user_id, device, kind, id, rev, op, name) VALUES (?, ?, ?, ?, 'collections', ?, ?, ?, ?)").run(wid, now, userId, device, docId, d.rev, op, name ?? JSON.parse(d.data || '{}').name ?? null).lastInsertRowid);
+      this.q("UPDATE docs SET seq = ? WHERE wid = ? AND kind = 'collections' AND id = ?").run(seq, wid, docId);
+    }
+  }
+  touchWorkspace(wid) {
+    this.touch(wid, this.q("SELECT id FROM docs WHERE wid = ? AND kind = 'collections'").all(wid).map((r) => r.id));
+  }
+  touchOrg(orgId) {
+    for (const w of this.q('SELECT id FROM workspaces WHERE org_id = ?').all(orgId)) this.touchWorkspace(w.id);
   }
   createWorkspace({ orgId, ownerId, name }) {
     const w = { id: id(), name: String(name || 'Workspace').slice(0, 200) };
@@ -193,34 +282,44 @@ export class SyncDb {
     for (const r of this.q("SELECT wid FROM grants WHERE type = 'user' AND principal = ?").all(userId)) ids.add(r.wid);
     for (const r of this.q("SELECT g.wid FROM grants g JOIN team_members tm ON tm.team_id = g.principal WHERE g.type = 'team' AND tm.user_id = ?").all(userId)) ids.add(r.wid);
     for (const r of this.q("SELECT g.wid FROM grants g JOIN org_members m ON m.org_id = g.principal WHERE g.type = 'org' AND m.user_id = ?").all(userId)) ids.add(r.wid);
+    // workspaces where the user was only added to some collections
+    for (const r of this.q("SELECT DISTINCT wid FROM coll_grants WHERE type = 'user' AND principal = ?").all(userId)) ids.add(r.wid);
+    for (const r of this.q("SELECT DISTINCT g.wid FROM coll_grants g JOIN team_members tm ON tm.team_id = g.principal WHERE g.type = 'team' AND tm.user_id = ?").all(userId)) ids.add(r.wid);
+    for (const r of this.q("SELECT DISTINCT g.wid FROM coll_grants g JOIN org_members m ON m.org_id = g.principal WHERE g.type = 'org' AND m.user_id = ?").all(userId)) ids.add(r.wid);
     return [...ids].filter((w) => this.wsRole(w, userId)).map((w) => this.workspaceInfo(w, userId));
   }
   setGrants(wid, grants) {
     const w = this.q('SELECT org_id FROM workspaces WHERE id = ?').get(wid);
-    const clean = [];
-    for (const g of grants || []) {
-      if (!WS_ROLES.includes(g.role)) throw httpError(400, 'Unknown role ' + g.role);
-      if (g.type === 'org') {
-        if (g.principal !== w.org_id) throw httpError(400, 'A workspace can only be shared with its own organization');
-      } else if (g.type === 'team') {
-        if (this.team(g.principal)?.org_id !== w.org_id) throw httpError(400, 'Unknown team');
-      } else if (g.type === 'user') {
-        if (!this.orgRole(w.org_id, g.principal)) throw httpError(400, 'That user is not in this organization');
-      } else throw httpError(400, 'Unknown grant type');
-      clean.push(g);
-    }
+    const clean = this.cleanGrants(w.org_id, grants, GRANT_WS_ROLES);
     this.tx(() => {
       this.q('DELETE FROM grants WHERE wid = ?').run(wid);
       for (const g of clean) this.q('INSERT INTO grants (wid, type, principal, role) VALUES (?, ?, ?, ?)').run(wid, g.type, g.principal, g.role);
+      this.touchWorkspace(wid); // who sees which collection may have changed
     });
   }
 
   // ---------------- documents ----------------
   /** Current state of every document changed after `since` (an event sequence number). */
-  changesSince(wid, since = 0) {
+  /**
+   * Current state of every document changed after `since` (an event sequence number), as this user may see it.
+   * Collections the user may not see come back as { hidden: true } with no name or data: a client that had a copy
+   * (access was removed) deletes it, others ignore it.
+   */
+  changesSince(wid, since = 0, userId = null) {
     const docs = this.q('SELECT kind, id, rev, deleted, data, seq, updated FROM docs WHERE wid = ? AND seq > ? ORDER BY seq').all(wid, Number(since) || 0);
     const cursor = this.q('SELECT COALESCE(MAX(seq), 0) AS s FROM events WHERE wid = ?').get(wid).s;
-    return { cursor, docs: docs.map((d) => ({ kind: d.kind, id: d.id, rev: d.rev, deleted: !!d.deleted, data: d.data ? JSON.parse(d.data) : null, updated: d.updated })) };
+    const ws = userId ? this.wsRole(wid, userId) : 'admin';
+    const out = [];
+    for (const d of docs) {
+      const doc = { kind: d.kind, id: d.id, rev: d.rev, deleted: !!d.deleted, data: d.data ? JSON.parse(d.data) : null, updated: d.updated };
+      if (d.kind !== 'collections') {
+        out.push(doc);
+        continue;
+      }
+      const role = userId ? this.collRole(wid, d.id, userId, ws) : 'admin';
+      out.push(role ? { ...doc, role, mode: this.collAccess(wid, d.id).mode } : { kind: d.kind, id: d.id, rev: d.rev, deleted: true, hidden: true, data: null, updated: d.updated });
+    }
+    return { cursor, docs: out };
   }
   /**
    * Applies pushed changes. Each one names the revision it was based on; if the document moved on since
@@ -229,9 +328,31 @@ export class SyncDb {
   push(wid, user, device, changes) {
     return this.tx(() => {
       const out = [];
+      const ws = this.wsRole(wid, user.id);
+      const canEditWs = rank(WS_ROLES, ws) >= rank(WS_ROLES, 'editor');
       for (const c of changes) {
         const cur = this.q('SELECT rev, deleted, data FROM docs WHERE wid = ? AND kind = ? AND id = ?').get(wid, c.kind, c.id);
         const curRev = cur?.rev || 0;
+        // permissions come first, so a refused change never reveals the current version
+        let isNewCollection = false;
+        let denied = null;
+        if (c.kind !== 'collections') {
+          if (!canEditWs) denied = "You can view this workspace's environments and globals but not change them";
+        } else {
+          isNewCollection = !this.q('SELECT 1 FROM coll_access WHERE wid = ? AND doc_id = ?').get(wid, c.id) && !cur;
+          if (isNewCollection) {
+            if (!canEditWs) denied = 'Only workspace editors can add collections';
+          } else {
+            const role = this.collRole(wid, c.id, user.id, ws);
+            if (!role) denied = 'Collection not found';
+            else if (c.op === 'delete' && role !== 'admin') denied = 'Only admins of this collection can delete it';
+            else if (rank(COLL_ROLES, role) < rank(COLL_ROLES, 'editor')) denied = `You are a ${role} of this collection: you cannot change it`;
+          }
+        }
+        if (denied) {
+          out.push({ kind: c.kind, id: c.id, status: 'forbidden', message: denied });
+          continue;
+        }
         if ((Number(c.baseRev) || 0) !== curRev) {
           out.push({ kind: c.kind, id: c.id, status: 'conflict', rev: curRev, deleted: !!cur?.deleted, data: cur?.data ? JSON.parse(cur.data) : null });
           continue;
@@ -252,23 +373,35 @@ export class SyncDb {
         ).run(wid, c.kind, c.id, rev, del, data, seq, now, user.id);
         this.q('INSERT INTO revisions (wid, kind, id, rev, deleted, data, ts, user_id, device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(wid, c.kind, c.id, rev, del, data, now, user.id, device);
         this.q('DELETE FROM revisions WHERE wid = ? AND kind = ? AND id = ? AND rev <= ?').run(wid, c.kind, c.id, rev - REVISIONS_KEPT);
-        out.push({ kind: c.kind, id: c.id, status: 'ok', rev });
+        if (isNewCollection) {
+          // a new collection is closed: only its creator (as admin) and the workspace admins see it until people are added
+          this.q("INSERT INTO coll_access (wid, doc_id, mode) VALUES (?, ?, 'closed')").run(wid, c.id);
+          this.q("INSERT INTO coll_grants (wid, doc_id, type, principal, role) VALUES (?, ?, 'user', ?, 'admin')").run(wid, c.id, user.id);
+        }
+        out.push({ kind: c.kind, id: c.id, status: 'ok', rev, ...(c.kind === 'collections' ? { role: this.collRole(wid, c.id, user.id, ws), mode: this.collAccess(wid, c.id).mode } : {}) });
       }
       if (out.some((r) => r.status === 'ok')) this.q('UPDATE workspaces SET updated = ? WHERE id = ?').run(Date.now(), wid);
       return out;
     });
   }
-  history(wid, { limit = 100, kind, id: docId } = {}) {
-    const where = ['e.wid = ?'];
+  history(wid, { limit = 100, kind, id: docId } = {}, userId = null) {
+    const where = ["e.wid = ? AND e.op <> 'touch'"];
     const args = [wid];
     if (kind && docId) {
       where.push('e.kind = ? AND e.id = ?');
       args.push(kind, docId);
     }
-    args.push(Math.min(500, Number(limit) || 100));
-    return this.q(`SELECT e.seq, e.ts, e.kind, e.id, e.rev, e.op, e.name, e.device, u.username AS user FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE ${where.join(' AND ')} ORDER BY e.seq DESC LIMIT ?`).all(...args);
+    const max = Math.min(500, Number(limit) || 100);
+    const rows = this.q(`SELECT e.seq, e.ts, e.kind, e.id, e.rev, e.op, e.name, e.device, u.username AS user FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE ${where.join(' AND ')} ORDER BY e.seq DESC LIMIT ?`).all(...args, max * 4);
+    if (!userId) return rows.slice(0, max);
+    // only changes to things this user may see
+    const ws = this.wsRole(wid, userId);
+    const seen = new Map();
+    const visible = (r) => r.kind !== 'collections' || (seen.has(r.id) ? seen.get(r.id) : seen.set(r.id, !!this.collRole(wid, r.id, userId, ws)).get(r.id));
+    return rows.filter(visible).slice(0, max);
   }
-  revision(wid, kind, docId, rev) {
+  revision(wid, kind, docId, rev, userId = null) {
+    if (userId && kind === 'collections' && !this.collRole(wid, docId, userId)) return null;
     const r = this.q('SELECT r.rev, r.deleted, r.data, r.ts, r.device, u.username AS user FROM revisions r LEFT JOIN users u ON u.id = r.user_id WHERE r.wid = ? AND r.kind = ? AND r.id = ? AND r.rev = ?').get(wid, kind, docId, Number(rev));
     return r ? { ...r, deleted: !!r.deleted, data: r.data ? JSON.parse(r.data) : null } : null;
   }

@@ -346,11 +346,40 @@ They sign in from their own Dispatch and should change the password in **Sync �
 **Teams:** create teams (for example *Payments team*), tick members into them, then share workspaces with the
 team rather than with individuals.
 
-**Workspace access** (Sync window › Sharing, by the workspace's owner or an admin of it): *Can view* (pull only),
-*Can edit*, *Admin* (also shares). A workspace with no sharing is **private**: not even organization admins can
-see it.
+**Workspace access** (Sync window › Sharing, by the workspace's owner or an admin of it): *Can view*, *Can edit*,
+*Admin* (also shares, and manages every collection in it). A workspace with no sharing is **private**: not even
+organization admins can see it.
 
 ![Sharing a workspace with a team](images/29-sync-sharing.png)
+
+**Collection access** (a collection's **Access** tab, by its admins or the workspace admins). Each collection has
+its own members, so one workspace can hold collections for different audiences:
+
+| Collection role | Can |
+| --- | --- |
+| Viewer | Read the requests (cannot send, run or change them) |
+| Tester | Also send and run them |
+| Editor | Also change the collection |
+| Admin | Also delete it and manage who has access |
+
+![A collection's Access tab](images/34-collection-access.png)
+
+- **New collections are closed**: only their creator (as Admin) and the workspace admins have them until people,
+  teams or the whole organization are added. Everyone else in the workspace does not receive them at all.
+- A collection can be switched to **open**: then it follows the workspace role (workspace editor → Editor,
+  workspace viewer → Tester), plus anything added on top.
+- **Upgrading** the sync server keeps every existing collection open, so nobody loses access on the day you
+  upgrade. Close the ones that need it afterwards.
+- Someone added to a collection of a workspace they have no role in becomes a **guest** of that workspace: they get
+  only the collections they were added to, plus its environments and globals, read only.
+- Removing someone (from the collection, its team, the workspace or the organization) deletes their copy of the
+  collections they could only view or test at their next sync, and closes its tabs. Collections they could edit
+  stay on their computer, as when someone leaves an organization.
+- **What is enforced where:** the sync server decides what each person receives and refuses every change their role
+  does not allow, whatever app they use. On their computer, the app also stops a Viewer from sending and a Tester
+  from saving. Like any client, though, what someone has on screen they can retype elsewhere: give credentials
+  only to the people who should call the API, by keeping them in the collection (members only) rather than in a
+  shared environment.
 
 **When someone leaves:** remove them from the organization (immediate: they lose access to everything shared in
 it; their local copies stay on their computer). To block the account entirely, use the admin command below.
@@ -390,6 +419,8 @@ the container).
 - [ ] Listen on `127.0.0.1` behind the proxy, or firewall port 4800 to your network.
 - [ ] Back up `sync.db` (below) and protect the backups: they contain your collections.
 - [ ] Remove leavers from the organization; disable accounts with `admin.js disable`.
+- [ ] Give each sensitive collection only the members who need it (new collections are closed by default; check the
+      ones that existed before the upgrade, which stay open).
 
 What the sync server **never** receives: secret values in clear text (only empty values, or ciphertext when a
 team turns on *Share secret values* with a passphrase), current values of variables, OAuth tokens, history,

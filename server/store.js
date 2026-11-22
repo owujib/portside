@@ -435,6 +435,9 @@ export class Store {
   clearSyncBase(wid) {
     this.db.prepare('DELETE FROM sync_base WHERE wid = ?').run(wid);
   }
+  deleteSyncBase(wid, kind, id) {
+    this.db.prepare('DELETE FROM sync_base WHERE wid = ? AND kind = ? AND id = ?').run(wid, kind, id);
+  }
   addSyncLog(wid, entry) {
     this.db.prepare('INSERT INTO sync_log (wid, ts, data) VALUES (?, ?, ?)').run(wid, entry.ts || Date.now(), this.encRecord(entry));
     this.db.prepare('DELETE FROM sync_log WHERE wid = ? AND id NOT IN (SELECT id FROM sync_log WHERE wid = ? ORDER BY id DESC LIMIT 100)').run(wid, wid);

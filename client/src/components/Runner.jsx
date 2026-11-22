@@ -4,6 +4,7 @@ import { useStore } from '../store.js';
 import { api, downloadBlob } from '../api.js';
 import { Select, Toggle, MethodBadge, fmtMs, fmtBytes, statusClass, SubTabs } from './ui.jsx';
 import { ScriptErrors } from './ResponsePane.jsx';
+import { canRole, useCollectionRole } from './CollectionAccess.jsx';
 
 export function parseCsv(text) {
   const rows = [];
@@ -42,6 +43,7 @@ export function parseCsv(text) {
 export default function Runner({ tab }) {
   const wid = useStore((s) => s.wid);
   const col = useStore((s) => s.collections.find((c) => c.id === tab.collectionId));
+  const role = useCollectionRole(tab.collectionId);
   const environments = useStore((s) => s.environments);
   const activeEnvId = useStore((s) => s.activeEnvId);
   const setTab = useStore((s) => s.setTab);
@@ -196,7 +198,7 @@ export default function Runner({ tab }) {
             Stop
           </button>
         ) : (
-          <button className="btn btn-primary btn-block" onClick={start} disabled={!requests.length}>
+          <button className="btn btn-primary btn-block" onClick={start} disabled={!requests.length || !canRole(role, 'send')} title={canRole(role, 'send') ? undefined : 'Viewers cannot run this collection'}>
             Run {col.name}
           </button>
         )}

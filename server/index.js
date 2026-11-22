@@ -97,7 +97,7 @@ app.use('/api', express.json({ limit: '100mb', type: (req) => !req.url.startsWit
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch((e) => {
     console.error(e);
-    if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
+    if (!res.headersSent) res.status(e.status || 500).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
   });
 
 // ---------------- workspaces ----------------
@@ -120,6 +120,18 @@ app.put('/api/ws/:wid/globals', wrap((req, res) => {
 }));
 
 const KINDS = ['collections', 'environments', 'mocks', 'monitors'];
+
+// ---------------- collection roles (linked workspaces, see docs/SYNC.md) ----------------
+const ROLE_ACTIONS = { send: 'send its requests', edit: 'change it', delete: 'delete it', manage: 'change who has access' };
+const ROLE_HINT = { send: 'Tester', edit: 'Editor', delete: 'Admin', manage: 'Admin' };
+/** Throws 403 when your role on a synced collection does not allow the action. */
+function requireCollection(wid, collectionId, action) {
+  if (!collectionId || sync.can(wid, collectionId, action)) return;
+  const role = sync.collectionRole(wid, collectionId);
+  const name = store.get(wid, 'collections', collectionId)?.name || 'this collection';
+  throw Object.assign(new Error(`You are a ${role} of “${name}”, so you cannot ${ROLE_ACTIONS[action]}. Ask an admin of the collection for the ${ROLE_HINT[action]} role.`), { status: 403, code: 'COLLECTION_ROLE' });
+}
+monitors.allowed = (wid, collectionId) => sync.can(wid, collectionId, 'send');
 app.post('/api/ws/:wid/:kind/reorder', wrap((req, res, next) => {
   if (!KINDS.includes(req.params.kind)) return next();
   store.reorder(req.params.wid, req.params.kind, req.body.ids || []);
@@ -129,6 +141,8 @@ app.put('/api/ws/:wid/:kind/:id', wrap((req, res, next) => {
   const { wid, kind, id } = req.params;
   if (!KINDS.includes(kind)) return next();
   const obj = { ...req.body, id };
+  if (kind === 'collections' && store.get(wid, kind, id)) requireCollection(wid, id, 'edit');
+  if (kind === 'monitors') requireCollection(wid, obj.collectionId, 'send');
   store.put(wid, kind, obj);
   if (kind === 'monitors') monitors.schedule(wid, obj);
   res.json(obj);
@@ -136,6 +150,7 @@ app.put('/api/ws/:wid/:kind/:id', wrap((req, res, next) => {
 app.delete('/api/ws/:wid/:kind/:id', wrap((req, res, next) => {
   const { wid, kind, id } = req.params;
   if (!KINDS.includes(kind)) return next();
+  if (kind === 'collections') requireCollection(wid, id, 'delete');
   store.remove(wid, kind, id);
   if (kind === 'monitors') monitors.unschedule(wid, id);
   res.json({ ok: true });
@@ -170,6 +185,7 @@ app.post('/api/ws/:wid/send', wrap(async (req, res) => {
   const { wid } = req.params;
   const { request, collectionId, parentId, environmentId, execId } = req.body;
   if (!request) return res.status(400).json({ error: 'request required' });
+  requireCollection(wid, collectionId, 'send');
   const ws = store.ws(wid);
   const col = collectionId ? store.get(wid, 'collections', collectionId) : null;
   const env = environmentId ? store.get(wid, 'environments', environmentId) : null;
@@ -262,6 +278,7 @@ app.post('/api/cancel/:execId', (req, res) => {
 
 // ---------------- collection runner (Server-Sent Events) ----------------
 app.post('/api/ws/:wid/run', wrap(async (req, res) => {
+  requireCollection(req.params.wid, req.body?.collectionId, 'send');
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   const ac = new AbortController();
   res.on('close', () => ac.abort());
@@ -363,6 +380,7 @@ const download = (res, name, data) => {
 app.get('/api/ws/:wid/export/collection/:id', wrap((req, res) => {
   const c = store.get(req.params.wid, 'collections', req.params.id);
   if (!c) return res.status(404).json({ error: 'not found' });
+  requireCollection(req.params.wid, c.id, 'edit'); // viewers and testers use it here, they do not take copies away
   download(res, `${c.name}.postman_collection.json`, exportPostmanCollection(c));
 }));
 app.get('/api/ws/:wid/export/environment/:id', wrap((req, res) => {
@@ -501,11 +519,11 @@ app.get('/api/sync/workspaces', wrap(async (req, res) => {
 }));
 app.post('/api/sync/clone', wrap(async (req, res) => res.json(await sync.cloneWorkspace(String(req.body?.remoteId || '')))));
 // organization, team and sharing management is passed through to the sync server with the stored token
-const REMOTE_PATHS = /^\/(me(\/password)?|workspaces(\/[\w-]+(\/(access|history|docs\/\w+\/[^/]+\/revisions\/\d+))?)?|orgs\/[\w-]+(\/(members|teams)(\/[\w-]+)?)?|teams\/[\w-]+(\/members\/[\w-]+)?)$/;
+const REMOTE_PATHS = /^\/(me(\/password)?|workspaces(\/[\w-]+(\/(access|history|docs\/\w+\/[^/]+\/revisions\/\d+|collections\/[\w-]+\/access))?)?|orgs\/[\w-]+(\/(members|teams)(\/[\w-]+)?)?|teams\/[\w-]+(\/members\/[\w-]+)?)$/;
 app.use('/api/sync/remote', wrap(async (req, res) => {
   if (!REMOTE_PATHS.test(req.path)) return res.status(404).json({ error: 'Not a sync server path' });
   const q = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-  const out = await sync.remote(req.method, req.path + q, ['POST', 'PUT', 'PATCH'].includes(req.method) ? req.body || {} : undefined);
+  const out = await sync.remote(req.method, req.path + q, ['POST', 'PUT', 'PATCH'].includes(req.method) ? { ...(req.body || {}), ...(/\/collections\//.test(req.path) ? { device: sync.device } : {}) } : undefined);
   if (req.path === '/me' && req.method === 'GET') await sync.refreshMe().catch(() => {});
   res.json(out);
 }));

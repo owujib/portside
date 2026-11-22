@@ -100,13 +100,20 @@ untouched rather than overwritten.
 
 - **Organization roles**: *member* (can create their own workspaces), *admin* (manages members and teams),
   *owner* (also manages admins and owners; an organization always keeps at least one owner).
-- **Workspace roles**: *viewer* (pull only), *editor* (pull and push), *admin* (also sharing, rename,
-  delete). The workspace's owner is always admin.
+- **Workspace roles**: *viewer*, *editor*, *admin* (also sharing, rename, delete, and every collection in it).
+  The workspace's owner is always admin. A person with no workspace role who was added to one of its collections
+  is a *guest*: they get those collections, plus the workspace's environments and globals read only.
+- **Collection roles** (each collection has its own members): *viewer* (read), *tester* (also send and run),
+  *editor* (also change), *admin* (also delete and manage access). A collection is either **closed** (only its
+  members, plus workspace admins) or **open** (everyone with the workspace: workspace editor → editor, workspace
+  viewer → tester; collection grants can add more). **New collections are closed**, with their creator as admin.
+  Collections that existed before the server was upgraded to 1.1 stay open.
 - **Grants** give a role to a *user*, a *team* or the whole *organization*; the highest applicable role wins.
 - **Private by default**: a workspace without grants is visible to its owner only. Organization admins and
   owners cannot see it either: the server answers 404, not 403, so its existence is not revealed.
-- Removing someone from the organization removes their access everywhere in it at once; their local copies
-  stay on their computers.
+- Removing someone from the organization removes their access everywhere in it at once. Collections they could
+  only view or test are deleted from their computer at their next sync (with their open tabs); what they could
+  edit stays on their computer.
 - Self-hosted account model: admins add members, creating an account with a first password if needed.
 
 ## How syncing works
@@ -130,7 +137,13 @@ A sync is:
      side by side.
 2. **Push** local changes, each naming the revision it was based on. If someone pushed in between, the
    server refuses that document and returns its current version, which goes through step 1 again (up to three
-   rounds). Viewers never push.
+   rounds). Only changes your roles allow are sent (workspace editor for environments and globals, collection
+   editor for a collection, collection admin to delete one, workspace editor to add one); the rest stays on your
+   computer and is listed in the Sync window. The server checks the same rules and answers `forbidden`.
+
+Collections you may not see come back from the change feed as `{ hidden: true }` without a name or data. A client
+that had a copy deletes it (you were removed); others ignore it. Changing who has access moves the affected
+collections to the end of the feed, so every client re-reads them, gaining or losing them.
 
 Deletes sync too, and also go through conflict detection (deleted on one side, edited on the other is a
 conflict).
@@ -144,8 +157,13 @@ conflict).
   On the client the token is stored encrypted with the rest of Dispatch's secrets.
 - The first account can be created only while there are no users, and only with `SYNC_SETUP_TOKEN` when one
   is set.
-- Every workspace endpoint checks the caller's effective role; requests are limited to 25 MB and 5,000
-  changes per push. Responses are `no-store`.
+- Every workspace endpoint checks the caller's effective role, and every collection is filtered by the caller's
+  collection role before anything is returned (changes, history, old revisions, access lists): non-members get
+  neither names nor contents. Changes are checked one by one before the current version is revealed. Requests
+  are limited to 25 MB and 5,000 changes per push. Responses are `no-store`.
+- The Dispatch app additionally refuses to send requests for a viewer and to save, delete or export for viewers
+  and testers. This is a convenience on the user's own computer; the boundary is what the server sends and
+  accepts, and credentials kept in a collection only reach its members.
 - The server is trusted with collection contents (URLs, bodies, scripts, initial variable values) but never
   receives secret values in clear text, current values or OAuth tokens. Use HTTPS so they are also protected
   in transit.
@@ -163,7 +181,7 @@ Any server that implements these endpoints works with Dispatch.
 
 | Method & path | Body | Response |
 | --- | --- | --- |
-| `GET /v1/health` | | `{ ok, server: "dispatch-sync", version, protocol: 1, setupNeeded }` |
+| `GET /v1/health` | | `{ ok, server: "dispatch-sync", version, protocol: 1, features: ["collection-access"], setupNeeded }` |
 | `POST /v1/setup` | `{ username, password, name?, org?, setupToken?, device? }` | `{ user, org, token }` (409 once set up) |
 | `POST /v1/auth/login` | `{ username, password, device? }` | `{ token, user }` |
 
@@ -196,22 +214,34 @@ A workspace object is
 | --- | --- | --- |
 | `GET /v1/workspaces` → workspaces you can see | | |
 | `POST /v1/workspaces` | `{ name, orgId? }` | org member |
-| `GET /v1/workspaces/:wid` | | viewer |
+| `GET /v1/workspaces/:wid` | | guest |
 | `PATCH /v1/workspaces/:wid` | `{ name }` | admin |
 | `DELETE /v1/workspaces/:wid` | | admin |
 | `PUT /v1/workspaces/:wid/access` | `{ grants: [{ type: "user"\|"team"\|"org", principal, role }] }` (replaces all) | admin |
+
+### Collection access
+
+| Method & path | Body | Needs |
+| --- | --- | --- |
+| `GET /v1/workspaces/:wid/collections/:id/access` → `{ mode, grants, role, roles }` | | any collection role |
+| `PUT /v1/workspaces/:wid/collections/:id/access` | `{ mode: "closed"\|"open", grants: [{ type: "user"\|"team"\|"org", principal, role: "viewer"\|"tester"\|"editor"\|"admin" }] }` (replaces all) | collection admin |
+
+A collection you may not see answers 404, like a workspace.
 
 ### Documents
 
 `kind` is `collections`, `environments` or `globals` (id `globals`).
 
-`GET /v1/workspaces/:wid/changes?since=<cursor>` (viewer):
+`GET /v1/workspaces/:wid/changes?since=<cursor>` (guest). Collections carry your `role` and their `mode`; the ones
+you may not see are opaque markers:
 
 ```json
-{ "cursor": 42, "docs": [{ "kind": "collections", "id": "…", "rev": 3, "deleted": false, "data": { }, "updated": 1763700000000 }] }
+{ "cursor": 42, "docs": [
+  { "kind": "collections", "id": "…", "rev": 3, "deleted": false, "data": { }, "role": "tester", "mode": "closed", "updated": 1763700000000 },
+  { "kind": "collections", "id": "…", "rev": 7, "deleted": true, "hidden": true, "data": null, "updated": 1763700000000 }] }
 ```
 
-`POST /v1/workspaces/:wid/push` (editor):
+`POST /v1/workspaces/:wid/push` (guest; every change is checked against your roles):
 
 ```json
 { "device": "LAPTOP-1",
@@ -219,12 +249,13 @@ A workspace object is
               { "kind": "environments", "id": "…", "op": "delete", "baseRev": 5 }] }
 ```
 
-Response: `{ "results": [{ kind, id, status: "ok", rev } | { kind, id, status: "conflict", rev, deleted, data }], cursor }`.
-A change is accepted only if `baseRev` equals the current revision (0 for a new document).
+Response: `{ "results": [{ kind, id, status: "ok", rev, role?, mode? } | { kind, id, status: "conflict", rev, deleted, data } | { kind, id, status: "forbidden", message }], cursor }`.
+A change is accepted only if your role allows it and `baseRev` equals the current revision (0 for a new
+document). A new collection becomes closed, with you as its admin.
 
-`GET /v1/workspaces/:wid/history?limit=&kind=&id=` (viewer) → `[{ seq, ts, kind, id, rev, op: "create"|"update"|"delete", name, device, user }]`.
+`GET /v1/workspaces/:wid/history?limit=&kind=&id=` (guest; only what you may see) → `[{ seq, ts, kind, id, rev, op: "create"|"update"|"delete"|"access", name, device, user }]`.
 
-`GET /v1/workspaces/:wid/docs/:kind/:id/revisions/:rev` (viewer) → `{ rev, deleted, data, ts, device, user }`. The
+`GET /v1/workspaces/:wid/docs/:kind/:id/revisions/:rev` (guest; collections you may see) → `{ rev, deleted, data, ts, device, user }`. The
 last 50 revisions of each document are kept.
 
 Documents are the client's synced form (see `server/sync/transform.js`): secret fields are `""` or an

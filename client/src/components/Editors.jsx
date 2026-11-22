@@ -11,6 +11,7 @@ import ScriptEditor from './ScriptEditor.jsx';
 import CodeEditor from './CodeEditor.jsx';
 import DocsView, { DescriptionEditor } from './DocsView.jsx';
 import { SubTabs, Select, Toggle, MethodBadge, InlineEdit, fmtMs, statusClass } from './ui.jsx';
+import CollectionAccess, { RoleBanner, useCollectionRole, canRole, roleLabel } from './CollectionAccess.jsx';
 
 function Header({ tab, title, onRename, actions }) {
   const [editing, setEditing] = React.useState(false);
@@ -52,6 +53,7 @@ export function CollectionEditor({ tab }) {
   const chain = React.useMemo(() => (col && !isCol ? (findPath(col, tab.refId) || []).slice(0, -1) : []), [col, tab.refId, isCol]);
   const node = col && (isCol ? col : findPath(col, tab.refId)?.at(-1));
   const count = node ? flattenRequests(node).length : 0;
+  const role = useCollectionRole(tab.collectionId);
 
   return (
     <VarContext.Provider value={{ collectionId: tab.collectionId }}>
@@ -62,10 +64,10 @@ export function CollectionEditor({ tab }) {
           onRename={(v) => update((x) => void (x.name = v))}
           actions={
             <>
-              <button className="btn btn-sm" onClick={() => openRunner(tab.collectionId, isCol ? null : tab.refId)}>
+              <button className="btn btn-sm" disabled={!canRole(role, 'send')} title={canRole(role, 'send') ? undefined : 'Viewers cannot run collections'} onClick={() => openRunner(tab.collectionId, isCol ? null : tab.refId)}>
                 Run
               </button>
-              <button className="btn btn-sm" onClick={() => saveTab(tab.id)}>
+              <button className="btn btn-sm" disabled={!canRole(role, 'edit')} title={canRole(role, 'edit') ? undefined : `${roleLabel(role)}s cannot change this collection`} onClick={() => saveTab(tab.id)}>
                 Save
               </button>
             </>
@@ -81,9 +83,12 @@ export function CollectionEditor({ tab }) {
             { id: 'scripts', label: 'Scripts', dot: !!(d.scripts?.pre || d.scripts?.test) },
             isCol && { id: 'variables', label: 'Variables', badge: d.variables?.length || null },
             isCol && { id: 'runs', label: 'Runs' },
+            isCol && { id: 'access', label: 'Access' },
           ]}
         />
+        <RoleBanner collectionId={tab.collectionId} name={col?.name} />
         <div className="entity-body">
+          {t === 'access' && isCol && <CollectionAccess collectionId={tab.collectionId} />}
           {t === 'overview' && (
             <div className="overview">
               <div className="hint">

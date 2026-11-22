@@ -310,7 +310,7 @@ async function main() {
   await p.shot('01-first-start');
 
   console.log('Demo data (Alice)…');
-  const { wid } = await seed(alice, A);
+  const { wid, col: payCol } = await seed(alice, A);
   await p.goto(`http://localhost:${A}/`);
   await chooseEnvironment(p, 'Staging');
   await tree(p, 'Payments API');
@@ -439,10 +439,32 @@ async function main() {
   await p.shot('30-sync-organization');
   await closeModal(p);
 
-  // Bob opens the shared workspace, both change the same URL: a conflict on Bob's side
+  // collection access: new collections are only for the people added to them. Bob first gets it as a Viewer.
+  const collAccess = (body) => alice('PUT', `/api/sync/remote/workspaces/${remoteId}/collections/${payCol.id}/access`, body);
+  await collAccess({ mode: 'closed', grants: [{ type: 'user', principal: bobUser.id, role: 'viewer' }] });
   await bob('POST', '/api/sync/connect', { server: `http://localhost:${SYNC}`, username: 'bob', password: 'bob-docs-pw' });
   const cloned = await bob('POST', '/api/sync/clone', { remoteId });
   const bobWid = cloned.id || cloned.wid || cloned.workspace?.id;
+  await p.goto(`http://localhost:${B}/`);
+  await p.click('.hdr-link', 'Workspaces');
+  await p.click('.ws-switcher-item', 'Payments');
+  await tree(p, 'Payments API');
+  await tree(p, 'Payments');
+  await tree(p, 'List payments');
+  await p.waitFor("document.querySelector('.role-banner')");
+  await p.shot('35-collection-viewer');
+
+  // Alice gives the whole team the Editor role on it (its Access tab)
+  await collAccess({ mode: 'closed', grants: [{ type: 'team', principal: team.id, role: 'editor' }] });
+  await alice('POST', `/api/ws/${wid}/sync/now`);
+  await p.goto(`http://localhost:${A}/`);
+  await tree(p, 'Payments API');
+  await p.click('[role=tab]', 'Access');
+  await p.waitFor("document.querySelector('.access .data-table')");
+  await p.shot('34-collection-access');
+  await bob('POST', `/api/ws/${bobWid}/sync/now`);
+
+  // both change the same URL: a conflict on Bob's side
   const edit = async (call, w, url) => {
     const st = await call('GET', `/api/ws/${w}/state`);
     const c = st.collections.find((x) => x.name === 'Payments API');

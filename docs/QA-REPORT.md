@@ -67,6 +67,22 @@ find in response, search), **View** (sidebar, console, theme, zoom in/out/actual
 Not verified: that Quit also closes the visible app window (the smoke test runs without one; the exe ends the
 browser process it opened), and "Open data/logs folder" in the exe (it opens Explorer, so it was not clicked).
 
+## Follow-up: roles and permissions on collections (v2.1.0)
+
+| Verified | How |
+| --- | --- |
+| New collections are closed: a workspace editor who was not added receives no name, contents, history or old versions of them, cannot read or change their access, and cannot push to them | `test/collection-access.test.js` against the sync server's API |
+| Viewer / Tester / Editor / Admin each allow exactly what they should, on the server (push refused) and in the app (send, save, delete, export refused with a clear message) | Same file, including a real Dispatch server signed in as the member |
+| Removing someone, removing them from a team, or the whole workspace going away deletes their read-only copies; open collections follow the workspace role; guests get only their collections | Same file |
+| Upgrading a version-1 sync database keeps existing collections open (a workspace viewer keeps sending) | Same file |
+| In the browser, with two users: Access tab (add Bob as Viewer), Bob's lock and role badge, banner, Send and Save disabled; Tester can send (200) but not save; removal empties Bob's sidebar and closes his open tabs, live and after a reload | Browser, two app instances and a sync server |
+
+Found and fixed while testing it: removing someone left the request tabs they had open, now unrestricted; those
+tabs now close when their collection goes away.
+
+Not covered: what a member already saw can be retyped elsewhere; the protection is that non-members never get the
+collection, and credentials kept in it only reach its members.
+
 ## Not verified, or verified only indirectly
 
 Stated plainly so nothing is assumed:

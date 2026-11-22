@@ -103,6 +103,8 @@ test('linked workspaces are private by default and secrets never reach the serve
 test('sharing as viewer allows pulling but not pushing', async () => {
   const remoteId = alice.engine.link(alice.wid).remoteId;
   await api('PUT', `/workspaces/${remoteId}/access`, { token: aliceToken, body: { grants: [{ type: 'team', principal: teamId, role: 'viewer' }] } });
+  // collections start closed (members only): open this one to everyone in the workspace
+  await api('PUT', `/workspaces/${remoteId}/collections/col1/access`, { token: aliceToken, body: { mode: 'open', grants: [] } });
   const ws = await bob.engine.cloneWorkspace(remoteId);
   bob.wid = ws.id;
   const col = bob.store.get(bob.wid, 'collections', 'col1');
@@ -116,7 +118,8 @@ test('sharing as viewer allows pulling but not pushing', async () => {
   assert.equal(r.readOnly, true);
   assert.equal(r.pushed, 0);
   const pushed = await api('POST', `/workspaces/${remoteId}/push`, { token: bob.engine.account().token, body: { changes: [{ kind: 'collections', id: 'col1', baseRev: 99, op: 'put', data: { id: 'col1' } }] } });
-  assert.equal(pushed.status, 403);
+  assert.equal(pushed.body.results[0].status, 'forbidden', 'the server refuses it, whatever the client does');
+  assert.equal(bob.engine.collectionRole(bob.wid, 'col1'), 'tester', 'a workspace viewer can run an open collection, not change it');
   bob.store.put(bob.wid, 'collections', col); // undo
   await api('PUT', `/workspaces/${remoteId}/access`, { token: aliceToken, body: { grants: [{ type: 'team', principal: teamId, role: 'editor' }] } });
 });
@@ -231,8 +234,8 @@ test('secrets are shared only when turned on, end-to-end encrypted with a passph
 test('unlinking keeps local data; removed members lose access', async () => {
   const remoteId = alice.engine.link(alice.wid).remoteId;
   await api('DELETE', `/orgs/${orgId}/members/${bobId}`, { token: aliceToken });
-  await assert.rejects(bob.engine.sync(bob.wid), /not found/i);
-  assert.match(bob.engine.status(bob.wid).link.lastError, /not found/i);
+  await assert.rejects(bob.engine.sync(bob.wid), /no longer have access/);
+  assert.match(bob.engine.status(bob.wid).link.lastError, /no longer have access/);
   bob.engine.unlink(bob.wid);
   assert.equal(bob.engine.link(bob.wid), null);
   assert.ok(bob.store.get(bob.wid, 'collections', 'col1'), 'local copy kept');

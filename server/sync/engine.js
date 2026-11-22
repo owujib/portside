@@ -21,6 +21,12 @@ class SyncError extends Error {
   }
 }
 
+/** What a collection role allows. viewer: read. tester: + send and run. editor: + change. admin: + delete, manage access. */
+export function canRole(role, action) {
+  const rank = { viewer: 0, tester: 1, editor: 2, admin: 3 }[role] ?? 3;
+  return rank >= { read: 0, send: 1, edit: 2, delete: 3, manage: 3 }[action];
+}
+
 export class SyncEngine {
   constructor(store, { fetchImpl = globalThis.fetch, device = os.hostname() } = {}) {
     this.store = store;
@@ -135,7 +141,7 @@ export class SyncEngine {
     const info = remoteId ? await this.remote('GET', `/workspaces/${encodeURIComponent(remoteId)}`) : await this.remote('POST', '/workspaces', { name, orgId });
     if (this.store.syncLinks().some((l) => l.remoteId === info.id && l.server === a.server)) throw new SyncError('That server workspace is already linked to another local workspace');
     this.store.clearSyncBase(wid);
-    this.saveLink(wid, { server: a.server, remoteId: info.id, remoteName: info.name, role: info.role, cursor: 0, auto: false, shareSecrets: false, passphrase: '', conflicts: [], linkedAt: Date.now() });
+    this.saveLink(wid, { server: a.server, remoteId: info.id, remoteName: info.name, role: info.role, cursor: 0, auto: false, shareSecrets: false, passphrase: '', conflicts: [], access: {}, linkedAt: Date.now() });
     this.log(wid, { type: 'link', message: `Linked to “${info.name}” on ${a.server}` });
     return this.sync(wid, { reason: 'link' });
   }
@@ -154,8 +160,39 @@ export class SyncEngine {
   unlink(wid) {
     const l = this.link(wid);
     if (!l) return;
-    this.saveLink(wid, null);
-    this.log(wid, { type: 'unlink', message: `Unlinked from “${l.remoteName}”. Local data was kept; the server copy is unchanged.` });
+    // collections you could only view or test were never yours to keep: they leave with the link
+    const readOnly = Object.entries(l.access || {}).filter(([, a]) => !canRole(a.role, 'edit')).map(([id]) => id);
+    this.store.tx(() => {
+      for (const id of readOnly) if (this.store.get(wid, 'collections', id)) this.store.remove(wid, 'collections', id);
+      this.saveLink(wid, null);
+    });
+    this.log(wid, { type: 'unlink', message: `Unlinked from “${l.remoteName}”. Local data was kept${readOnly.length ? `, except ${readOnly.length} collection(s) you could only view or test` : ''}; the server copy is unchanged.` });
+  }
+
+  /** The workspace is gone for you on the server (removed from it, its team or the organization). */
+  lostWorkspace(wid, link) {
+    const readOnly = Object.entries(link.access || {}).filter(([, a]) => !canRole(a.role, 'edit')).map(([id]) => id);
+    if (!readOnly.length) return;
+    this.store.tx(() => {
+      for (const id of readOnly) {
+        if (this.store.get(wid, 'collections', id)) this.applyLocal(wid, 'collections', id, null, link);
+        this.store.deleteSyncBase(wid, 'collections', id);
+        delete link.access[id];
+      }
+      this.saveLink(wid, link);
+    });
+  }
+
+  // ---------------- collection roles ----------------
+  /** Your role on a collection of a linked workspace, or null when nothing restricts it (not linked, or created here). */
+  collectionRole(wid, collectionId) {
+    const l = this.link(wid);
+    return (l && collectionId && l.access?.[collectionId]?.role) || null;
+  }
+  /** action: 'send' (send and run requests), 'edit', 'delete', 'manage' (change who has access). */
+  can(wid, collectionId, action) {
+    const role = this.collectionRole(wid, collectionId);
+    return role ? canRole(role, action) : true;
   }
   settings(wid, patch) {
     const l = this.link(wid);
@@ -237,12 +274,36 @@ export class SyncEngine {
       out.push({ kind, id, op: 'put', baseRev: base?.rev || 0, data, name: doc.name });
     }
     for (const [k, b] of bases) if (!seen.has(k) && !b.deleted && !blocked.has(k)) out.push({ kind: b.kind, id: b.id, op: 'delete', baseRev: b.rev, name: b.data?.name });
+    for (const c of out) c.denied = this.pushDenied(link, c);
     return out;
+  }
+  /** Why the server would refuse this change for your roles, or null. */
+  pushDenied(link, c) {
+    const wsEdit = ['editor', 'admin'].includes(link?.role);
+    if (c.kind !== 'collections') return wsEdit ? null : 'you can only view this workspace';
+    const role = link?.access?.[c.id]?.role;
+    if (!role) return wsEdit ? null : 'only workspace editors can add collections'; // created on this computer
+    if (c.op === 'delete') return canRole(role, 'delete') ? null : `only admins of this collection can delete it (you are a ${role})`;
+    return canRole(role, 'edit') ? null : `you are a ${role} of this collection`;
   }
 
   /** Applies one document from the server. Returns what happened. */
   applyRemote(wid, link, rd) {
     const { kind, id } = rd;
+    if (kind === 'collections') {
+      link.access ||= {};
+      if (rd.hidden) {
+        // you no longer have access (or never had): drop the local copy, its sync state and any conflict
+        const had = !!(this.localDoc(wid, kind, id) || this.store.syncBase(wid, kind, id) || link.access[id]);
+        delete link.access[id];
+        link.conflicts = link.conflicts.filter((c) => !(c.kind === kind && c.id === id));
+        if (!had) return 'same';
+        if (this.localDoc(wid, kind, id)) this.applyLocal(wid, kind, id, null, link);
+        this.store.deleteSyncBase(wid, kind, id);
+        return 'revoked';
+      }
+      if (rd.role) link.access[id] = { role: rd.role, mode: rd.mode || 'open' };
+    }
     const remoteData = rd.deleted ? null : rd.data;
     const existing = link.conflicts.find((c) => c.kind === kind && c.id === id);
     if (existing) {
@@ -306,10 +367,16 @@ export class SyncEngine {
     let link = this.link(wid);
     if (!link) throw new SyncError('This workspace is not linked to the sync server', 404);
     if (link.server !== a.server) throw new SyncError(`This workspace is linked to ${link.server}, but you are signed in to ${a.server}`, 409);
-    const stats = { pulled: 0, merged: 0, pushed: 0, deleted: 0, conflicts: 0 };
+    const stats = { pulled: 0, merged: 0, pushed: 0, deleted: 0, conflicts: 0, revoked: 0, refused: 0 };
     const started = Date.now();
     try {
-      const info = await this.remote('GET', `/workspaces/${encodeURIComponent(link.remoteId)}`);
+      let info;
+      try {
+        info = await this.remote('GET', `/workspaces/${encodeURIComponent(link.remoteId)}`);
+      } catch (e) {
+        if (e.status === 404) this.lostWorkspace(wid, link);
+        throw e.status === 404 ? new SyncError(`You no longer have access to “${link.remoteName}” on the sync server. Collections you could only view or test were removed from this computer; the rest is kept here.`, 404) : e;
+      }
       link = { ...link, role: info.role, remoteName: info.name, visibility: info.visibility };
       for (let round = 0; round < 3; round++) {
         const { cursor, docs } = await this.remote('GET', `/workspaces/${encodeURIComponent(link.remoteId)}/changes?since=${link.cursor || 0}`);
@@ -318,21 +385,27 @@ export class SyncEngine {
             const r = this.applyRemote(wid, link, rd);
             if (r === 'pulled') stats[rd.deleted ? 'deleted' : 'pulled']++;
             if (r === 'merged') stats.merged++;
+            if (r === 'revoked') stats.revoked++;
           }
         });
         link.cursor = cursor;
         this.saveLink(wid, link);
-        if (link.role === 'viewer') break; // read-only: local edits stay local
-        const changes = this.outgoing(wid, link);
+        // only what your roles allow is sent; the rest stays on this computer (and the server would refuse it anyway)
+        const changes = this.outgoing(wid, link).filter((c) => !c.denied);
         if (!changes.length) break;
-        const res = await this.remote('POST', `/workspaces/${encodeURIComponent(link.remoteId)}/push`, { device: this.device, changes: changes.map(({ name, ...c }) => c) });
+        const res = await this.remote('POST', `/workspaces/${encodeURIComponent(link.remoteId)}/push`, { device: this.device, changes: changes.map(({ name, denied, ...c }) => c) });
         let conflicted = false;
         this.store.tx(() => {
           res.results.forEach((r, i) => {
             const c = changes[i];
             if (r.status === 'ok') {
               this.store.setSyncBase(wid, c.kind, c.id, { rev: r.rev, deleted: c.op === 'delete', data: c.op === 'delete' ? null : c.data });
+              if (c.kind === 'collections' && r.role) (link.access ||= {})[c.id] = { role: r.role, mode: r.mode || 'closed' };
+              if (c.kind === 'collections' && c.op === 'delete') delete link.access?.[c.id];
               stats.pushed++;
+            } else if (r.status === 'forbidden') {
+              stats.refused++;
+              link.refused = { name: c.name || c.id, message: r.message, at: Date.now() };
             } else conflicted = true; // someone pushed in between: pull it on the next round
           });
         });
@@ -343,9 +416,9 @@ export class SyncEngine {
       link.lastError = null;
       link.lastSeq = this.store.lastChangeSeq(wid);
       this.saveLink(wid, link);
-      const changed = stats.pulled + stats.merged + stats.pushed + stats.deleted;
+      const changed = stats.pulled + stats.merged + stats.pushed + stats.deleted + stats.revoked;
       if (changed || stats.conflicts || reason !== 'auto') this.log(wid, { type: 'sync', reason, ...stats, ms: Date.now() - started });
-      return { ...stats, dataVersion: this.versions.get(wid) || 0, link: this.publicLink(wid), readOnly: link.role === 'viewer' };
+      return { ...stats, dataVersion: this.versions.get(wid) || 0, link: this.publicLink(wid), readOnly: !['editor', 'admin'].includes(link.role) };
     } catch (e) {
       this.store.cache.delete(wid); // a rolled-back apply may have left the in-memory copy ahead of the database
       const cur = this.link(wid);
@@ -390,12 +463,15 @@ export class SyncEngine {
   status(wid) {
     const link = this.link(wid);
     const stats = {};
-    const pending = link ? this.outgoing(wid, link, stats) : [];
+    const all = link ? this.outgoing(wid, link, stats) : [];
+    const pending = all.filter((c) => !c.denied);
     return {
       account: this.publicAccount(),
       expired: !!this.store.readSetting('syncAccount')?.data && !this.account(),
       link: this.publicLink(wid),
       pending: pending.map(({ kind, id, op, name }) => ({ kind, id, op, name })),
+      notSent: all.filter((c) => c.denied).map(({ kind, id, op, name, denied }) => ({ kind, id, op, name, reason: denied })),
+      access: link?.access || {},
       secrets: { keptLocal: stats.secretsKept || 0, shared: stats.secretsShared || 0, keyMismatch: stats.keyMismatch || 0 },
       conflicts: (link?.conflicts || []).map(({ base, ...c }) => c),
       log: this.store.syncLog(wid),

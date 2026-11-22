@@ -317,6 +317,42 @@ uses plain `http://` over the network.
 
 3. Colleagues open it from **This workspace › Open a workspace from the server**. It appears as a new workspace on
    their computer.
+4. **Add people to each collection** (next section). A collection you create is only for you until you do: sharing
+   the workspace alone does not give anyone its collections.
+
+### Who can use each collection (roles)
+
+Every collection in a shared workspace has its own members. **A new collection is closed:** only you (its admin) and
+the workspace admins have it. Colleagues who were not added do not receive it at all: it is not on their computer,
+so they cannot open, send, run or change it. Open the collection and choose the **Access** tab:
+
+![The Access tab of a collection: only added people, with the Payments team as Editors](images/34-collection-access.png)
+
+| Role | Can |
+| --- | --- |
+| **Viewer** | Read the requests. Cannot send them, run the collection or change anything. |
+| **Tester** | Also send its requests and run it (runner, monitors). Cannot change it. |
+| **Editor** | Also change requests, folders, scripts, variables and settings. |
+| **Admin** | Also delete the collection and decide who has access. |
+
+- **Add** a person, a team or everyone in the organization, with a role. They receive the collection at their next
+  sync. Changing a role or removing someone also takes effect at their next sync; **a removed person's copy is
+  deleted from their computer**, and its open tabs close.
+- **Only people added below / Everyone in this workspace:** an *open* collection is for everyone who has the
+  workspace: workspace editors can edit it, workspace viewers can send and run it (Tester). People you add can get
+  more.
+- Collections that existed before your company upgraded to this version stay open, so nobody lost access.
+- The sidebar marks collections that are only for their members with a lock, and shows your role when it limits
+  you. Someone added to a collection of a workspace they are not in still gets the workspace, with only that
+  collection in it.
+
+What a Viewer sees: the request is readable, **Send** and **Save** are disabled, and a banner says why:
+
+![A request seen by a Viewer: Send and Save disabled](images/35-collection-viewer.png)
+
+**Credentials:** keep a collection's tokens and keys in the collection itself (its Authorization tab or its
+variables) rather than in a shared environment. Environments are shared with the whole workspace; a collection's
+own settings only reach its members.
 
 ### Day to day
 
@@ -333,7 +369,8 @@ uses plain `http://` over the network.
 
 ### What is shared, and what is not
 
-Shared: collections, environments and globals (variables' **initial** values). Never shared: secret values (each
+Shared: the collections each person was added to, and the workspace's environments and globals (variables'
+**initial** values). Never shared: secret values (each
 person keeps their own), current values, OAuth tokens, history, saved responses, cookies, the vault. If your team
 wants to share secret values, turn on **Share secret values** for the workspace and agree on a passphrase: values
 are then encrypted on your computer and the server cannot read them. Teammates enter the same passphrase.

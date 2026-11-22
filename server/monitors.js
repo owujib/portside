@@ -36,6 +36,7 @@ export class MonitorScheduler {
     if (this.running.has(k)) return null;
     const m = this.store.get(wid, 'monitors', id);
     if (!m) return null;
+    if (this.allowed && !this.allowed(wid, m.collectionId)) return null; // your role on the collection does not let you run it
     this.running.add(k);
     try {
       let summary;

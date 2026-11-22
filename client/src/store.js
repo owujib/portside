@@ -157,23 +157,36 @@ export const useStore = create((set, get) => ({
     const prev = get().sync;
     set({ sync: st });
     if (prev && prev.wid === wid && st.dataVersion !== prev.dataVersion) await get().reloadAfterSync();
+    else if (st.link && (!prev || prev.wid !== wid)) get().closeOrphanTabs();
   },
   async reloadAfterSync() {
     const wid = get().wid;
     get().flushTabs();
     const st = await api.state(wid);
     set({ collections: st.collections, environments: st.environments, globals: st.globals || { values: [] } });
+    get().closeOrphanTabs();
     get().resyncCleanTabs();
+  },
+  /**
+   * A synced collection that is gone (deleted, or no longer shared with you) takes its open tabs with it, so nothing
+   * of it stays usable on this computer. Also run when a linked workspace opens: tabs are restored from saved UI state.
+   */
+  closeOrphanTabs() {
+    const ids = new Set(get().collections.map((c) => c.id));
+    const gone = get().tabs.filter((t) => t.collectionId && !ids.has(t.collectionId) && ['request', 'ws', 'collection', 'folder', 'example', 'runner'].includes(t.kind));
+    if (!gone.length) return;
+    get().closeTabs(gone.map((t) => t.id), true);
+    get().toast(`${gone.length} tab(s) closed: their collection is no longer available to you`);
   },
   async afterSync(r) {
     await get().loadSync();
-    if (r && (r.pulled || r.merged || r.deleted)) await get().reloadAfterSync();
+    if (r && (r.pulled || r.merged || r.deleted || r.revoked)) await get().reloadAfterSync();
     return r;
   },
   async syncNow() {
     const r = await api.syncNow(get().wid);
     await get().afterSync(r);
-    const parts = [r.pulled && `${r.pulled} received`, r.merged && `${r.merged} merged`, r.pushed && `${r.pushed} sent`, r.deleted && `${r.deleted} deleted`].filter(Boolean);
+    const parts = [r.pulled && `${r.pulled} received`, r.merged && `${r.merged} merged`, r.pushed && `${r.pushed} sent`, r.deleted && `${r.deleted} deleted`, r.revoked && `${r.revoked} removed (no longer shared with you)`, r.refused && `${r.refused} not accepted by the server`].filter(Boolean);
     get().toast(r.conflicts ? `${r.conflicts} conflict(s) need your choice` : parts.length ? 'Synced: ' + parts.join(', ') : 'Up to date', r.conflicts ? 'error' : 'success');
     return r;
   },

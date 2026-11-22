@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.1.0 (2026-11-22)
+
+### Roles and permissions on collections
+- Each collection in a synced workspace has its own members: **Viewer** (read), **Tester** (also send and run),
+  **Editor** (also change), **Admin** (also delete and decide who has access), given to people, teams or the
+  whole organization from the collection's new **Access** tab.
+- New collections are **closed**: only their creator and the workspace admins have them until people are added.
+  Collections can be opened to the whole workspace. Collections that existed before the upgrade stay open.
+- Enforced by the sync server: non-members never receive a collection (no name, no contents, no history), and
+  changes a role does not allow are refused. People added only to a collection get just that collection.
+- Removing someone deletes their copy of collections they could only view or test, and closes its tabs.
+- The app shows your role (sidebar badge, banner), disables Send for viewers and Save for viewers and testers,
+  and hides menu actions your role does not allow.
+- Sync server 1.1.0 (database upgrade runs automatically; protocol unchanged, older apps keep working and get only
+  what their user may see).
+
 ## v2.0.0 (2026-11-21)
 
 Version 2 rebuilds Dispatch around the layout and behaviour of the Postman desktop app, with storage, security and an optional self-hosted sync server underneath. It was developed in phases on the `v2` branch; `docs/QA-REPORT.md` records how each part was verified.

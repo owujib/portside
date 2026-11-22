@@ -259,6 +259,11 @@ function WorkspaceTab({ sync, goConnect }) {
         <div>
           <div className="setting-title">Waiting to be sent</div>
           <div className="hint">{sync.pending.length ? sync.pending.map((p) => `${p.op === 'delete' ? 'Delete ' : ''}${KIND[p.kind]} “${p.name || p.id}”`).join(' · ') : 'Nothing: this computer is up to date with what it last synced.'}</div>
+          {sync.notSent?.length > 0 && (
+            <div className="hint sync-not-sent">
+              Kept on this computer, your role does not allow sending them: {sync.notSent.map((p) => `${KIND[p.kind]} “${p.name || p.id}” (${p.reason})`).join(' · ')}
+            </div>
+          )}
         </div>
       </div>
       <SecretsSetting sync={sync} />
@@ -271,7 +276,7 @@ function WorkspaceTab({ sync, goConnect }) {
       <div className="setting">
         <div>
           <div className="setting-title">Unlink</div>
-          <div className="hint">Stops syncing this workspace. Your local data and the server copy are both kept.</div>
+          <div className="hint">Stops syncing this workspace. Your local data and the server copy are both kept, except collections you could only view or test, which are removed from this computer.</div>
         </div>
         <button
           className="btn btn-sm btn-danger-ghost"
@@ -279,7 +284,7 @@ function WorkspaceTab({ sync, goConnect }) {
             useStore.getState().openModal({
               type: 'confirm',
               title: 'Unlink workspace',
-              message: `Stop syncing “${wsName}” with “${link.remoteName}”? Nothing is deleted locally or on the server.`,
+              message: `Stop syncing “${wsName}” with “${link.remoteName}”? Nothing is deleted on the server. Collections you can only view or test are removed from this computer; everything else stays.`,
               confirmLabel: 'Unlink',
               onConfirm: async () => {
                 await api.syncUnlink(wid);
@@ -515,7 +520,7 @@ function SharingTab({ sync }) {
   return (
     <>
       <p className="hint">
-        {info.grants.length ? 'Shared with the people below.' : <b>Private: only you ({info.owner}) can see this workspace.</b>} Organization admins cannot see workspaces that are not shared with them. People see secret values only if you share secrets and give them the passphrase.
+        {info.grants.length ? 'Shared with the people below.' : <b>Private: only you ({info.owner}) can see this workspace.</b>} Organization admins cannot see workspaces that are not shared with them. New collections are only for the people added to them: open a collection's <b>Access</b> tab to add people or open it to the whole workspace. People see secret values only if you share secrets and give them the passphrase.
       </p>
       <table className="data-table">
         <tbody>
@@ -570,7 +575,7 @@ function HistoryTab({ sync }) {
   useEffect(() => {
     api.syncRemote('GET', `/workspaces/${sync.link.remoteId}/history?limit=200`).then(setRows, (e) => (setRows([]), useStore.getState().toast(e.message, 'error')));
   }, [sync.link.remoteId, sync.link.lastSync]);
-  const op = { create: 'Created', update: 'Changed', delete: 'Deleted' };
+  const op = { create: 'Created', update: 'Changed', delete: 'Deleted', access: 'Changed who has access to' };
   return (
     <>
       <div className="setting-title">Changes on the server</div>

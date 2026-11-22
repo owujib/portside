@@ -4,6 +4,7 @@ import { useStore } from '../store.js';
 import { findItem } from '@shared/model.js';
 import { downloadUrl } from '../api.js';
 import { Icon, IconButton, MethodBadge, InlineEdit, useMenu, Empty, statusClass, fmtMs } from './ui.jsx';
+import { useCollectionRole, useCollectionAccess, canRole, roleLabel, openAccess } from './CollectionAccess.jsx';
 
 const RAIL = [
   ['collections', 'box', 'Collections'],
@@ -161,49 +162,60 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
   const isContainer = node.type === 'collection' || node.type === 'folder';
   const expanded = query ? true : !!expandedMap[node.id];
   const hasChildren = isContainer ? node.items.length > 0 : (node.examples || []).length > 0;
+  // your role on this collection when the workspace is synced (viewer, tester, editor, admin); null = no limits
+  const role = useCollectionRole(col.id);
+  const linked = useStore((st) => !!st.sync?.link);
+  const may = (action) => canRole(role, action);
 
   const menuItems = () => {
     const c = col.id;
+    let items;
     if (node.type === 'collection')
-      return [
-        { label: 'Add request', onClick: () => s.addItem(c, c, 'request') },
-        { label: 'Add WebSocket request', onClick: () => s.addItem(c, c, 'ws') },
-        { label: 'Add folder', onClick: () => s.addItem(c, c, 'folder').then((f) => setRenaming(f.id)) },
+      items = [
+        { label: 'Add request', need: 'edit', onClick: () => s.addItem(c, c, 'request') },
+        { label: 'Add WebSocket request', need: 'edit', onClick: () => s.addItem(c, c, 'ws') },
+        { label: 'Add folder', need: 'edit', onClick: () => s.addItem(c, c, 'folder').then((f) => setRenaming(f.id)) },
         { divider: true },
-        { label: 'Run collection', onClick: () => s.openRunner(c) },
-        { label: 'Create mock server', onClick: () => s.createMock(c, `${node.name} mock`) },
-        { label: 'Create monitor', onClick: () => s.createMonitor(c, `${node.name} monitor`) },
+        { label: 'Run collection', need: 'send', onClick: () => s.openRunner(c) },
+        { label: 'Create mock server', need: 'edit', onClick: () => s.createMock(c, `${node.name} mock`) },
+        { label: 'Create monitor', need: 'send', onClick: () => s.createMonitor(c, `${node.name} monitor`) },
         { divider: true },
         { label: 'Edit', onClick: () => s.openItem(c, c) },
-        { label: 'Rename', onClick: () => setRenaming(node.id), hint: 'F2' },
-        { label: 'Duplicate', onClick: () => s.duplicateCollection(c), hint: 'Ctrl+D' },
-        { label: 'Export (Postman v2.1)', onClick: () => s.exportCollection(c) },
+        linked && { label: role === 'admin' || !role ? 'Manage access…' : 'Who has access…', onClick: () => openAccess(c) },
+        { label: 'Rename', need: 'edit', onClick: () => setRenaming(node.id), hint: 'F2' },
+        { label: 'Duplicate', need: 'edit', onClick: () => s.duplicateCollection(c), hint: 'Ctrl+D' },
+        { label: 'Export (Postman v2.1)', need: 'edit', onClick: () => s.exportCollection(c) },
         { divider: true },
-        { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete collection', message: `Delete "${node.name}" and all of its requests? This cannot be undone.`, danger: true, onConfirm: () => s.deleteCollection(c) }) },
+        { label: 'Delete', need: 'delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete collection', message: `Delete "${node.name}" and all of its requests? This cannot be undone.`, danger: true, onConfirm: () => s.deleteCollection(c) }) },
       ];
-    if (node.type === 'folder')
-      return [
-        { label: 'Add request', onClick: () => s.addItem(c, node.id, 'request') },
-        { label: 'Add WebSocket request', onClick: () => s.addItem(c, node.id, 'ws') },
-        { label: 'Add folder', onClick: () => s.addItem(c, node.id, 'folder').then((f) => setRenaming(f.id)) },
+    else if (node.type === 'folder')
+      items = [
+        { label: 'Add request', need: 'edit', onClick: () => s.addItem(c, node.id, 'request') },
+        { label: 'Add WebSocket request', need: 'edit', onClick: () => s.addItem(c, node.id, 'ws') },
+        { label: 'Add folder', need: 'edit', onClick: () => s.addItem(c, node.id, 'folder').then((f) => setRenaming(f.id)) },
         { divider: true },
-        { label: 'Run folder', onClick: () => s.openRunner(c, node.id) },
+        { label: 'Run folder', need: 'send', onClick: () => s.openRunner(c, node.id) },
         { label: 'Edit', onClick: () => s.openItem(c, node.id) },
-        { label: 'Rename', onClick: () => setRenaming(node.id), hint: 'F2' },
-        { label: 'Duplicate', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
-        { label: 'Move…', onClick: () => s.openModal({ type: 'move', collectionId: c, itemId: node.id }) },
+        { label: 'Rename', need: 'edit', onClick: () => setRenaming(node.id), hint: 'F2' },
+        { label: 'Duplicate', need: 'edit', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
+        { label: 'Move…', need: 'edit', onClick: () => s.openModal({ type: 'move', collectionId: c, itemId: node.id }) },
         { divider: true },
-        { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete folder', message: `Delete folder "${node.name}" and everything in it?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
+        { label: 'Delete', need: 'edit', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete folder', message: `Delete folder "${node.name}" and everything in it?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
       ];
-    return [
-      { label: 'Open in tab', onClick: () => s.openItem(c, node.id) },
-      ...(node.type === 'request' ? [{ label: 'Copy as cURL', onClick: () => copyAsCurl(node, c) }] : []),
-      { label: 'Rename', onClick: () => setRenaming(node.id), hint: 'F2' },
-      { label: 'Duplicate', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
-      { label: 'Move…', onClick: () => s.openModal({ type: 'move', collectionId: c, itemId: node.id }) },
-      { divider: true },
-      { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete request', message: `Delete "${node.name}"?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
-    ];
+    else
+      items = [
+        { label: 'Open in tab', onClick: () => s.openItem(c, node.id) },
+        ...(node.type === 'request' ? [{ label: 'Copy as cURL', need: 'send', onClick: () => copyAsCurl(node, c) }] : []),
+        { label: 'Rename', need: 'edit', onClick: () => setRenaming(node.id), hint: 'F2' },
+        { label: 'Duplicate', need: 'edit', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
+        { label: 'Move…', need: 'edit', onClick: () => s.openModal({ type: 'move', collectionId: c, itemId: node.id }) },
+        { divider: true },
+        { label: 'Delete', need: 'edit', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete request', message: `Delete "${node.name}"?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
+      ];
+    // only what your role allows, without stray separators
+    return items
+      .filter((it) => it && (!it.need || may(it.need)))
+      .filter((it, i, a) => !it.divider || (i > 0 && i < a.length - 1 && !a[i - 1].divider));
   };
 
   const onDragStart = (e) => {
@@ -214,6 +226,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
   };
   const onDragOver = (e) => {
     if (!drag || drag.itemId === node.id) return;
+    if (drag.type !== 'collection' && !may('edit')) return; // cannot drop into a collection you may not change
     if (drag.type === 'collection' && node.type !== 'collection') return;
     e.preventDefault();
     e.stopPropagation();
@@ -270,13 +283,13 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
       },
       Enter: () => s.openItem(col.id, node.id),
       ' ': () => (isContainer ? s.toggleExpanded(node.id) : s.openItem(col.id, node.id)),
-      F2: () => setRenaming(node.id),
-      Delete: confirmDelete,
+      F2: () => may('edit') && setRenaming(node.id),
+      Delete: () => may(node.type === 'collection' ? 'delete' : 'edit') && confirmDelete(),
     }[e.key];
     if (handled && !mod) {
       e.preventDefault();
       handled();
-    } else if (mod && e.key.toLowerCase() === 'd') {
+    } else if (mod && e.key.toLowerCase() === 'd' && may('edit')) {
       e.preventDefault();
       node.type === 'collection' ? s.duplicateCollection(col.id) : s.duplicateItem(col.id, node.id);
     }
@@ -293,7 +306,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
       <div
         className={`tree-row ${activeRef === node.id ? 'active' : ''} ${dropPos ? 'drop-' + dropPos : ''}`}
         style={{ paddingLeft: 6 + depth * 14 }}
-        draggable={renaming !== node.id}
+        draggable={renaming !== node.id && may('edit')}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDragLeave={() => setDropPos(null)}
@@ -332,6 +345,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
         ) : (
           <span className="tree-name">{node.name}</span>
         )}
+        {node.type === 'collection' && <AccessBadge collectionId={col.id} />}
         <IconButton
           icon="more"
           title="More actions"
@@ -662,5 +676,17 @@ function EntityPanel({ kind }) {
       </div>
       {menu}
     </>
+  );
+}
+
+/** Lock for collections only their members see; your role when it limits what you can do. */
+function AccessBadge({ collectionId }) {
+  const a = useCollectionAccess(collectionId);
+  if (!a) return null;
+  return (
+    <span className="access-badge" title={`${a.mode === 'closed' ? 'Only people added to it can see this collection. ' : ''}Your role: ${roleLabel(a.role)}`}>
+      {a.mode === 'closed' && <Icon name="lock" size={11} />}
+      {!canRole(a.role, 'edit') && <span className="pill">{roleLabel(a.role)}</span>}
+    </span>
   );
 }

@@ -5,10 +5,12 @@ import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { SyncDb, httpError, checkPassword, ORG_ROLES, SYNC_KINDS } from './db.js';
+import { SyncDb, httpError, checkPassword, ORG_ROLES, SYNC_KINDS, COLL_ROLES } from './db.js';
 
 export const PROTOCOL = 1;
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
+// optional capabilities clients can check in /v1/health
+export const FEATURES = ['collection-access'];
 const MAX_BODY = 25 * 1024 * 1024;
 
 function readBody(req) {
@@ -65,7 +67,7 @@ export function createSyncServer({ dataDir, setupToken = process.env.SYNC_SETUP_
   };
 
   // ---------------- public ----------------
-  route('GET', '/v1/health', () => ({ ok: true, server: 'dispatch-sync', version: VERSION, protocol: PROTOCOL, setupNeeded: db.userCount() === 0 }), { auth: false });
+  route('GET', '/v1/health', () => ({ ok: true, server: 'dispatch-sync', version: VERSION, protocol: PROTOCOL, features: FEATURES, setupNeeded: db.userCount() === 0 }), { auth: false });
 
   /** First run: create the first user and their organization. Only while there are no users. */
   route(
@@ -145,6 +147,8 @@ export function createSyncServer({ dataDir, setupToken = process.env.SYNC_SETUP_
       db.q('DELETE FROM org_members WHERE org_id = ? AND user_id = ?').run(p.org, p.uid);
       db.q('DELETE FROM team_members WHERE user_id = ? AND team_id IN (SELECT id FROM teams WHERE org_id = ?)').run(p.uid, p.org);
       db.q("DELETE FROM grants WHERE type = 'user' AND principal = ? AND wid IN (SELECT id FROM workspaces WHERE org_id = ?)").run(p.uid, p.org);
+      db.q("DELETE FROM coll_grants WHERE type = 'user' AND principal = ? AND wid IN (SELECT id FROM workspaces WHERE org_id = ?)").run(p.uid, p.org);
+      db.touchOrg(p.org);
     });
     return { ok: true };
   });
@@ -161,14 +165,27 @@ export function createSyncServer({ dataDir, setupToken = process.env.SYNC_SETUP_
     db.requireOrgRole(t.org_id, user.id, 'admin');
     return t;
   };
-  route('DELETE', '/v1/teams/:team', ({ user, p }) => (teamAdmin(user, p.team), db.tx(() => (db.q("DELETE FROM grants WHERE type = 'team' AND principal = ?").run(p.team), db.q('DELETE FROM teams WHERE id = ?').run(p.team))), { ok: true }));
+  route('DELETE', '/v1/teams/:team', ({ user, p }) => {
+    const t = teamAdmin(user, p.team);
+    db.tx(() => {
+      db.q("DELETE FROM grants WHERE type = 'team' AND principal = ?").run(p.team);
+      db.q("DELETE FROM coll_grants WHERE type = 'team' AND principal = ?").run(p.team);
+      db.q('DELETE FROM teams WHERE id = ?').run(p.team);
+      db.touchOrg(t.org_id);
+    });
+    return { ok: true };
+  });
   route('PUT', '/v1/teams/:team/members/:uid', ({ user, p }) => {
     const t = teamAdmin(user, p.team);
     if (!db.orgRole(t.org_id, p.uid)) throw httpError(400, 'That user is not in this organization');
-    db.q('INSERT OR IGNORE INTO team_members (team_id, user_id) VALUES (?, ?)').run(p.team, p.uid);
+    db.tx(() => (db.q('INSERT OR IGNORE INTO team_members (team_id, user_id) VALUES (?, ?)').run(p.team, p.uid), db.touchOrg(t.org_id)));
     return { ok: true };
   });
-  route('DELETE', '/v1/teams/:team/members/:uid', ({ user, p }) => (teamAdmin(user, p.team), db.q('DELETE FROM team_members WHERE team_id = ? AND user_id = ?').run(p.team, p.uid), { ok: true }));
+  route('DELETE', '/v1/teams/:team/members/:uid', ({ user, p }) => {
+    const t = teamAdmin(user, p.team);
+    db.tx(() => (db.q('DELETE FROM team_members WHERE team_id = ? AND user_id = ?').run(p.team, p.uid), db.touchOrg(t.org_id)));
+    return { ok: true };
+  });
 
   // workspaces
   route('GET', '/v1/workspaces', ({ user }) => db.visibleWorkspaces(user.id));
@@ -179,7 +196,7 @@ export function createSyncServer({ dataDir, setupToken = process.env.SYNC_SETUP_
     const w = db.createWorkspace({ orgId, ownerId: user.id, name: body.name });
     return db.workspaceInfo(w.id, user.id);
   });
-  route('GET', '/v1/workspaces/:wid', ({ user, p }) => (db.requireWs(p.wid, user.id), db.workspaceInfo(p.wid, user.id)));
+  route('GET', '/v1/workspaces/:wid', ({ user, p }) => (db.requireWs(p.wid, user.id, 'guest'), db.workspaceInfo(p.wid, user.id)));
   route('PATCH', '/v1/workspaces/:wid', ({ user, p, body }) => {
     db.requireWs(p.wid, user.id, 'admin');
     if (body.name) db.q('UPDATE workspaces SET name = ?, updated = ? WHERE id = ?').run(String(body.name).slice(0, 200), Date.now(), p.wid);
@@ -195,9 +212,9 @@ export function createSyncServer({ dataDir, setupToken = process.env.SYNC_SETUP_
     db.setGrants(p.wid, body.grants);
     return db.workspaceInfo(p.wid, user.id);
   });
-  route('GET', '/v1/workspaces/:wid/changes', ({ user, p, query }) => (db.requireWs(p.wid, user.id), db.changesSince(p.wid, query.get('since'))));
+  route('GET', '/v1/workspaces/:wid/changes', ({ user, p, query }) => (db.requireWs(p.wid, user.id, 'guest'), db.changesSince(p.wid, query.get('since'), user.id)));
   route('POST', '/v1/workspaces/:wid/push', ({ user, p, body }) => {
-    db.requireWs(p.wid, user.id, 'editor');
+    db.requireWs(p.wid, user.id, 'guest'); // each change is checked against the workspace and collection roles
     const changes = Array.isArray(body.changes) ? body.changes : [];
     if (changes.length > 5000) throw httpError(413, 'Too many changes in one push');
     for (const c of changes) {
@@ -207,12 +224,26 @@ export function createSyncServer({ dataDir, setupToken = process.env.SYNC_SETUP_
     }
     return { results: db.push(p.wid, user, String(body.device || user.device).slice(0, 80), changes), cursor: db.changesSince(p.wid, Number.MAX_SAFE_INTEGER).cursor };
   });
-  route('GET', '/v1/workspaces/:wid/history', ({ user, p, query }) => (db.requireWs(p.wid, user.id), db.history(p.wid, { limit: query.get('limit'), kind: query.get('kind'), id: query.get('id') })));
+  route('GET', '/v1/workspaces/:wid/history', ({ user, p, query }) => (db.requireWs(p.wid, user.id, 'guest'), db.history(p.wid, { limit: query.get('limit'), kind: query.get('kind'), id: query.get('id') }, user.id)));
   route('GET', '/v1/workspaces/:wid/docs/:kind/:doc/revisions/:rev', ({ user, p }) => {
-    db.requireWs(p.wid, user.id);
-    const r = db.revision(p.wid, p.kind, decodeURIComponent(p.doc), p.rev);
+    db.requireWs(p.wid, user.id, 'guest');
+    const r = db.revision(p.wid, p.kind, decodeURIComponent(p.doc), p.rev, user.id);
     if (!r) throw httpError(404, 'That revision is no longer kept');
     return r;
+  });
+
+  // collection access: who may see, run and change one collection (see docs/SYNC.md)
+  const collection = (wid, doc, user) => {
+    db.requireWs(wid, user.id, 'guest');
+    const role = db.collRole(wid, doc, user.id);
+    if (!role || !db.q("SELECT 1 FROM docs WHERE wid = ? AND kind = 'collections' AND id = ?").get(wid, doc)) throw httpError(404, 'Collection not found');
+    return role;
+  };
+  route('GET', '/v1/workspaces/:wid/collections/:doc/access', ({ user, p }) => ({ ...db.collAccess(p.wid, p.doc), role: collection(p.wid, p.doc, user), roles: COLL_ROLES }));
+  route('PUT', '/v1/workspaces/:wid/collections/:doc/access', ({ user, p, body }) => {
+    if (collection(p.wid, p.doc, user) !== 'admin') throw httpError(403, 'Only admins of this collection can change who has access');
+    const out = db.setCollAccess(p.wid, p.doc, { mode: body.mode, grants: body.grants }, user, String(body.device || user.device).slice(0, 80));
+    return { ...out, role: db.collRole(p.wid, p.doc, user.id), roles: COLL_ROLES };
   });
 
   const handler = async (req, res) => {
