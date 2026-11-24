@@ -73,6 +73,11 @@ class MemoryStore {
   readFile() {
     return null;
   }
+  // the vault belongs to a person's data folder; a collection file run has none
+  vault() {
+    return [];
+  }
+  setVault() {}
 }
 
 const usage = () =>

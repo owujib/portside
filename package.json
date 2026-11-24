@@ -16,7 +16,8 @@
     "cli": "node bin/cli.js",
     "test": "node --test \"test/*.test.js\"",
     "docs:screenshots": "node scripts/docs-screenshots.mjs",
-    "docs:site": "node scripts/build-docs-site.mjs"
+    "docs:site": "node scripts/build-docs-site.mjs",
+    "docs:video": "node scripts/course-video.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",

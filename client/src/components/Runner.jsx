@@ -213,7 +213,8 @@ export default function Runner({ tab }) {
                 <b>{run.running ? 'Running…' : run.aborted ? 'Stopped' : run.error ? 'Failed' : 'Completed'}</b>
                 <span className="hint">
                   {' '}
-                  {results.length}/{run.total || '?'} requests
+                  {/* scripts can repeat or skip requests (setNextRequest), so the plan is only a guide while running */}
+                  {run.running ? `${results.length}/${run.total || '?'}` : results.length} requests
                   {run.summary && ` · ${fmtMs(run.summary.duration)} · avg ${fmtMs(run.summary.avgResponseTime)}`}
                 </span>
               </div>

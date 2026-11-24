@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Pro course
+- `docs/PRO-COURSE.md`: a hands-on course (12 lessons, exercises, a `pm` cheat sheet and recipes) with a companion
+  collection, environment and data file in `examples/`, all run by the test suite against the built-in `/echo` endpoint.
+- A narrated, captioned video of the course recorded from the real app (`npm run docs:video`, Windows: uses the
+  built-in speech voice; `--no-voice` for captions only). The recorder runs an isolated browser (no extensions or
+  sync) and `scripts/webm-seekable.mjs` adds the duration and seek index that browser recordings leave out.
+
+### Fixes
+- The command-line runner could crash with "store.vault is not a function" (its file mode had no vault).
+- The runner showed "21/15 requests" when `pm.execution.setNextRequest` repeated requests.
+- Variables set by a pre-request script (of the request, its folder or collection) were flagged as unresolved.
+- Help › About shows the address the app is served at, with a Copy button.
+
 ## v2.1.0 (2026-11-22)
 
 ### Roles and permissions on collections

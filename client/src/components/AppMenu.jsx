@@ -244,7 +244,7 @@ export function AboutModal({ close }) {
       <td>{action}</td>
     </tr>
   );
-  const diag = info ? `${NAME} ${info.version} (${info.desktop ? 'desktop app' : 'server'})\nNode ${info.node} on ${info.platform}\nData: ${info.dataDir}${info.logsDir ? `\nLogs: ${info.logsDir}` : ''}` : '';
+  const diag = info ? `${NAME} ${info.version} (${info.desktop ? 'desktop app' : 'server'}) at ${location.origin}\nNode ${info.node} on ${info.platform}\nData: ${info.dataDir}${info.logsDir ? `\nLogs: ${info.logsDir}` : ''}` : '';
   return (
     <Modal
       title={`About ${NAME}`}
@@ -267,6 +267,7 @@ export function AboutModal({ close }) {
           <tbody>
             {row('Version', info.version)}
             {row('Runs as', info.desktop ? 'Desktop app' : 'Local server in a browser')}
+            {row('Address', location.origin, <button className="link-btn" onClick={() => navigator.clipboard?.writeText(location.origin).then(() => useStore.getState().toast('Address copied'))}>Copy</button>)}
             {row('Node.js', `${info.node} (${info.platform})`)}
             {row('Data', info.dataDir, info.canReveal && <button className="link-btn" onClick={() => reveal('data')}>Open</button>)}
             {info.logsDir && row('Logs', info.logsDir, info.canReveal && <button className="link-btn" onClick={() => reveal('logs')}>Open</button>)}

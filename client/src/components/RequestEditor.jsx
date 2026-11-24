@@ -135,7 +135,13 @@ export default function RequestEditor({ tab }) {
 
   const enabledCount = (arr) => arr.filter((x) => x.enabled !== false && x.key).length;
   const vars = useVars(tab.collectionId);
-  const issues = useMemo(() => validateRequest(draft, (n) => !!vars.lookup(n)), [draft, vars]);
+  // variables that pre-request scripts set when sending (this request's, its folders', its collection's) count as defined
+  const scriptVars = useMemo(() => {
+    const names = new Set();
+    for (const src of [draft.scripts?.pre, ...chain.map((n) => n.scripts?.pre)]) for (const m of String(src || '').matchAll(/\.set\(\s*['"`]([^'"`]+)['"`]/g)) names.add(m[1]);
+    return names;
+  }, [draft.scripts?.pre, chain]);
+  const issues = useMemo(() => validateRequest(draft, (n) => !!vars.lookup(n) || scriptVars.has(n)), [draft, vars, scriptVars]);
   const [attempted, setAttempted] = useState(false);
   const shownIssues = issues.filter((i) => attempted || !(i.field === 'url' && i.level === 'error' && !String(draft.url).trim()));
   const role = useCollectionRole(tab.collectionId);

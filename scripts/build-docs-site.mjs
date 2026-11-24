@@ -19,6 +19,7 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf
 const PAGES = [
   { file: 'README.md', html: 'index.html', title: 'Overview', icon: 'home' },
   { file: 'USER-GUIDE.md', html: 'user-guide.html', title: 'User guide', icon: 'user' },
+  { file: 'PRO-COURSE.md', html: 'pro-course.html', title: 'Pro course', icon: 'play' },
   { file: 'SELF-HOSTING.md', html: 'self-hosting.html', title: 'Self-hosting', icon: 'server' },
   { file: 'CUSTOMIZING.md', html: 'customizing.html', title: 'Customizing', icon: 'brush' },
   { file: 'SYNC.md', html: 'sync.html', title: 'Sync reference', icon: 'sync' },
@@ -31,6 +32,7 @@ const ICONS = {
   brush: 'M14 4l6 6-9 9H5v-6zM12 6l6 6',
   sync: 'M4 12a8 8 0 0114-5l2-2v6h-6l2-2a5 5 0 10.5 6',
   check: 'M4 12l5 5L20 6',
+  play: 'M7 4l13 8-13 8z',
 };
 const icon = (n, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -40,7 +42,7 @@ const mdToHtml = (href) => {
   const [p, a] = href.split('#');
   const page = PAGES.find((x) => x.file === p);
   if (page) return page.html + (a ? '#' + a : '');
-  if (/^images\//.test(p)) return '../' + href;
+  if (/^(images|video)\//.test(p)) return '../' + href;
   if (!/^[a-z]+:/i.test(p) && p && !p.startsWith('#')) return '../../' + href.replace(/^\.\//, ''); // files elsewhere in the repo
   return href;
 };
@@ -268,6 +270,7 @@ function layout(page, body, toc, title, index) {
 function cards() {
   const blurb = {
     'user-guide.html': 'Install, send requests, collections, environments, auth, scripts, runner, mocks, team sharing.',
+    'pro-course.html': 'Hands-on lessons with a companion collection and a narrated video: from first request to tests in CI.',
     'self-hosting.html': 'Roll out to a company: desktop app, team server, sync server, accounts, security, backups.',
     'customizing.html': 'Your name, colours and icon, company-wide defaults, theme, limits, extending the code.',
     'sync.html': 'What is synced, the security model and the full sync protocol.',

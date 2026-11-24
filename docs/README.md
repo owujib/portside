@@ -13,6 +13,7 @@ lets teams share workspaces. Nothing goes to a cloud service.
 
 | You are… | Read |
 | --- | --- |
+| **Learning to use it well**, hands-on | [Pro course](PRO-COURSE.md): 12 lessons with a companion collection you import and run, from first request to data-driven tests in CI, plus a [narrated video](video/dispatch-pro-course.webm) |
 | **Someone using Dispatch** to send and test API requests | [User guide](USER-GUIDE.md): install, first request, collections, environments, auth, scripts, runner, mocks, sharing with your team |
 | **Setting it up for others** (IT, team lead, platform team) | [Self-hosting guide](SELF-HOSTING.md): choosing a setup, rolling out the desktop app, a shared team server, the sync server with Docker or systemd, accounts, security, backups, upgrades |
 | **Adapting it to your company** | [Customizing](CUSTOMIZING.md): your name, colours and icon (`branding.json`), company-wide defaults such as proxy and certificates (`dispatch-defaults.json`), theme, limits, extending the code |
