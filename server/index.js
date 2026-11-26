@@ -15,6 +15,7 @@ import { mockHandler } from './mock.js';
 import { MonitorScheduler } from './monitors.js';
 import { attachWsRelay } from './ws-relay.js';
 import { importAny } from './convert/index.js';
+import { parseSpec, makeApiSpec } from './contract.js';
 import { exportPostmanCollection, exportPostmanEnvironment } from './convert/postman.js';
 import { fetchOAuth2Token, pkcePair } from './auth.js';
 import { uid } from '../shared/model.js';
@@ -371,6 +372,24 @@ app.post('/api/ws/:wid/import', wrap(async (req, res) => {
     environments: out.environments.map((e) => ({ id: e.id, name: e.name })),
     globals: out.globals ? out.globals.length : 0,
   });
+}));
+
+// an OpenAPI / Swagger spec to attach to a collection for contract tests (pasted, uploaded or fetched from a URL)
+app.post('/api/spec/parse', wrap(async (req, res) => {
+  let { text, filename, url } = req.body || {};
+  if (url) {
+    const r = await sendSimple(store, null, { method: 'GET', url, headers: [], body: null });
+    if (r.status >= 400) throw new Error(`Fetching ${url} failed with ${r.status}`);
+    text = r.body.toString('utf8');
+    filename = url.split('/').pop();
+  }
+  let doc;
+  try {
+    doc = parseSpec(String(text || ''));
+  } catch (e) {
+    throw Object.assign(e, { status: 400 });
+  }
+  res.json(makeApiSpec(doc, filename || ''));
 }));
 
 const download = (res, name, data) => {

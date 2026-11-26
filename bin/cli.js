@@ -16,6 +16,8 @@
 //   --workspace <name>              Workspace to look collections up in (default: first)
 //   --reporter-json <file>          Write a JSON report
 //   --env-var key=value             Override an environment variable (repeatable)
+//   --spec <openapi.yaml|json>      Check every response against this OpenAPI/Swagger spec (contract tests)
+//   --no-contract                   Don't check responses against the collection's spec
 import fs from 'node:fs';
 import path from 'node:path';
 import { CookieJar } from 'tough-cookie';
@@ -23,6 +25,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import { Store } from '../server/store.js';
 import { runCollection } from '../server/runner.js';
 import { importAny } from '../server/convert/index.js';
+import { parseSpec, makeApiSpec } from '../server/contract.js';
 import { walk } from '../shared/model.js';
 
 const c = (n) => (s) => (process.stdout.isTTY ? `\x1b[${n}m${s}\x1b[0m` : String(s));
@@ -45,6 +48,8 @@ function parseArgs(argv) {
     else if (a === '--workspace') o.workspace = next();
     else if (a === '--reporter-json') o.reportJson = next();
     else if (a === '--env-var') o.envVars.push(next());
+    else if (a === '--spec') o.spec = next();
+    else if (a === '--no-contract') o.noContract = true;
     else if (a === '-h' || a === '--help') o.help = true;
     else o._.push(a);
   }
@@ -81,7 +86,7 @@ class MemoryStore {
 }
 
 const usage = () =>
-  console.log(`Usage: dispatch run <collection.json | "Collection Name"> [-e env] [-n iterations] [-d data.csv] [--folder name] [--bail] [--insecure] [--reporter-json out.json]`);
+  console.log(`Usage: dispatch run <collection.json | "Collection Name"> [-e env] [-n iterations] [-d data.csv] [--folder name] [--bail] [--insecure] [--spec openapi.yaml] [--no-contract] [--reporter-json out.json]`);
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -149,6 +154,11 @@ async function main() {
     const out = importAny(fs.readFileSync(args.globals, 'utf8'));
     store.ws(wid).globals.values = out.globals || out.environments[0]?.values || [];
   }
+  // contract tests: a spec given here replaces the one the collection has (an OpenAPI file run already has its own)
+  if (args.spec) collection.apiSpec = makeApiSpec(parseSpec(fs.readFileSync(args.spec, 'utf8')), path.basename(args.spec));
+  if (args.noContract && collection.apiSpec) collection.apiSpec = { ...collection.apiSpec, validate: false };
+  const contract = collection.apiSpec?.spec && collection.apiSpec.validate !== false ? collection.apiSpec : null;
+
   let folderId = null;
   if (args.folder) {
     walk(collection, (n) => {
@@ -163,12 +173,13 @@ async function main() {
   }
 
   console.log(`\n${bold('dispatch')}\n\n${bold(collection.name)}${folderId ? ' › ' + args.folder : ''}\n`);
+  if (contract) console.log(dim(`Checking responses against ${contract.title} (${contract.spec.openapi ? 'OpenAPI' : 'Swagger'} ${contract.version}, ${contract.operations} operations)\n`));
   let lastIter = -1;
   const summary = await runCollection(
     {
       store,
       wid,
-      collection: fileTarget ? collection : undefined,
+      collection: fileTarget || args.spec || args.noContract ? collection : undefined,
       collectionId: collection.id,
       folderId,
       environmentId: envId,

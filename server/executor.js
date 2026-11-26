@@ -11,6 +11,7 @@ import { negotiateMessage, parseChallenge as parseNtlmChallenge, authenticateMes
 import http from 'node:http';
 import https from 'node:https';
 import { runScript } from './script-runner.js';
+import { checkResponse } from './contract.js';
 
 import { USER_AGENT } from '../shared/model.js';
 export { USER_AGENT };
@@ -441,6 +442,16 @@ export async function executeRequest(opts) {
       const code = node.scripts?.test;
       if (!code) continue;
       absorb(await runScript(code, { ...ctx('test', res), work: sentWork }), node, 'test');
+    }
+
+    // ---- contract tests: the response against the collection's OpenAPI spec
+    const apiSpec = chain[0]?.apiSpec;
+    if (apiSpec?.spec && apiSpec.validate !== false && !opts.noContract) {
+      try {
+        result.tests.push(...checkResponse(apiSpec, { method: req.method, url: res.finalUrl || req.url, status: res.status, headers: res.headers, body: res.body }));
+      } catch (e) {
+        log({ level: 'warn', message: `Contract check skipped: ${e.message}`, ts: Date.now(), request: item.name });
+      }
     }
   } catch (e) {
     result.error = { message: e.message, code: e.code || null };

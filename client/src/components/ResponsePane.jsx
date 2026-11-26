@@ -208,6 +208,7 @@ function Tests({ tests, scriptErrors, tabId }) {
       {shown.map((t, i) => (
         <div key={i} className={`test-row ${t.skipped ? 'skip' : t.passed ? 'pass' : 'fail'}`}>
           <span className={`test-badge ${t.skipped ? 'skip' : t.passed ? 'pass' : 'fail'}`}>{t.skipped ? 'SKIPPED' : t.passed ? 'PASS' : 'FAIL'}</span>
+          {t.source === 'contract' && <span className="test-badge contract" title="Checked against the collection's API spec">CONTRACT</span>}
           <span>{t.name}</span>
           {t.error && <span className="test-err"> | {t.error}</span>}
         </div>

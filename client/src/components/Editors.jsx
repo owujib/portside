@@ -11,6 +11,7 @@ import ScriptEditor from './ScriptEditor.jsx';
 import CodeEditor from './CodeEditor.jsx';
 import DocsView, { DescriptionEditor } from './DocsView.jsx';
 import { SubTabs, Select, Toggle, MethodBadge, InlineEdit, fmtMs, statusClass } from './ui.jsx';
+import ApiSpecTab from './ApiSpecTab.jsx';
 import CollectionAccess, { RoleBanner, useCollectionRole, canRole, roleLabel } from './CollectionAccess.jsx';
 
 function Header({ tab, title, onRename, actions }) {
@@ -83,6 +84,7 @@ export function CollectionEditor({ tab }) {
             { id: 'scripts', label: 'Scripts', dot: !!(d.scripts?.pre || d.scripts?.test) },
             isCol && { id: 'variables', label: 'Variables', badge: d.variables?.length || null },
             isCol && { id: 'runs', label: 'Runs' },
+            isCol && { id: 'spec', label: 'API spec', dot: !!(col?.apiSpec && col.apiSpec.validate !== false) },
             isCol && { id: 'access', label: 'Access' },
           ]}
         />
@@ -128,6 +130,7 @@ export function CollectionEditor({ tab }) {
             </div>
           )}
           {t === 'runs' && <RunsTab collectionId={tab.collectionId} />}
+          {t === 'spec' && isCol && <ApiSpecTab collectionId={tab.collectionId} />}
           {t === 'variables' && (
             <>
               <CollectionVars rows={d.variables || []} onChange={(rows) => update((x) => void (x.variables = rows))} />

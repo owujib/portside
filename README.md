@@ -169,7 +169,7 @@ npx dispatch run examples/demo.postman_collection.json --env-var baseUrl=http://
 npx dispatch run "Dispatch Demo" -e "Local" -n 3 -d data.csv --reporter-json report.json
 ```
 
-Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations`, `-d/--data <csv|json>`, `--folder <name>`, `--delay <ms>`, `--bail`, `--insecure`, `--timeout <ms>`, `--workspace <name>`, `--env-var key=value`, `--reporter-json <file>`. Exits with code 1 when any test or request fails.
+Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations`, `-d/--data <csv|json>`, `--folder <name>`, `--delay <ms>`, `--bail`, `--insecure`, `--timeout <ms>`, `--workspace <name>`, `--env-var key=value`, `--spec <openapi.yaml>` (check responses against a spec), `--no-contract`, `--reporter-json <file>`. Exits with code 1 when any test or request fails, including responses that break the collection's OpenAPI spec.
 
 ## Keyboard shortcuts
 

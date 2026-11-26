@@ -230,6 +230,36 @@ npx dispatch run payments.postman_collection.json -e staging.postman_environment
 It exits with code 1 when a request or test fails, so a pipeline stops. It can also run a collection by name from
 a data folder: `DISPATCH_DATA=<data folder> npx dispatch run "Payments API" -e Staging`.
 
+### Check responses against your API spec (contract tests)
+
+A collection imported from **OpenAPI or Swagger** keeps the spec, and every response you get is checked against
+it, with no scripts to write. The checks appear in **Test Results** next to your own tests, marked *CONTRACT*:
+
+| Check | Fails when |
+| --- | --- |
+| `Contract: status 200 is documented for GET /pets/{petId}` | the status code isn't in the spec for that operation (`4XX` ranges and `default` count) |
+| `Contract: Content-Type application/json is documented` | the response's type isn't one the spec lists for that status |
+| `Contract: body matches the schema` | the JSON body breaks the schema, e.g. `$.price should be number, got string` |
+| `Contract: required response headers are present` | a header the spec marks `required` is missing |
+
+A failed check fails the run like a failed test, in the runner and on the command line, so CI catches an API
+that drifts from its documentation. Requests are matched to the spec by method and path (with or without the
+spec's base path, or behind another prefix such as a gateway); requests that aren't in the spec show as
+*not checked*. XML and text bodies have their status and type checked, not their content.
+
+The collection's **API spec** tab shows the spec, turns the checks on or off, and lets you replace it with a
+newer version or **attach a spec to any collection** (a file, pasted text or a link), including one imported
+from Postman. On the command line:
+
+```bash
+# check a Postman collection file against a spec
+npx dispatch run payments.postman_collection.json -e staging.postman_environment.json --spec openapi.yaml
+# skip the checks for a collection that has a spec
+npx dispatch run "Payments API" --no-contract
+```
+
+The spec isn't included when you export a collection to Postman format; use `--spec` in CI instead.
+
 **Monitors** (sidebar) run a collection on a schedule while Dispatch is running and keep a history with response
 times.
 

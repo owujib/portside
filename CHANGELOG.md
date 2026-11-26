@@ -9,6 +9,17 @@
   built-in speech voice; `--no-voice` for captions only). The recorder runs an isolated browser (no extensions or
   sync) and `scripts/webm-seekable.mjs` adds the duration and seek index that browser recordings leave out.
 
+### Contract tests
+- Collections imported from OpenAPI or Swagger keep the spec, and every response is checked against it: status
+  code documented, Content-Type documented, JSON body matches the schema, required headers present. The checks
+  show with your tests (marked CONTRACT) and fail runs and CI like any test, with messages such as
+  `$.price should be number, got string`.
+- Understands OpenAPI 3.0 (`nullable`, boolean `exclusiveMinimum`), 3.1 (JSON Schema 2020-12) and Swagger 2.0;
+  requests are matched by method and path, with or without the base path or behind a gateway prefix.
+- A collection's new **API spec** tab shows the spec, turns checking on or off, and attaches or replaces a spec
+  on any collection (file, paste or link).
+- Command line: `--spec <file>` checks any collection against a spec, `--no-contract` turns the checks off.
+
 ### OpenAPI / Swagger import
 - Every response becomes a saved example: one per named example and content type, with the status text, declared
   response headers and `Content-Type`; `4XX`-style ranges and `default` responses get a real status code.

@@ -3,6 +3,7 @@ import * as yaml from 'js-yaml';
 import { kv, newCollection, newFolder, newRequest, newEnvironment } from '../../shared/model.js';
 import { syncParamsFromUrl, syncPathVars } from '../../shared/url.js';
 import { parseCurl, looksLikeCurl } from '../../shared/curl.js';
+import { makeApiSpec } from '../contract.js';
 import { isPostmanCollection, importPostmanCollection, isPostmanEnvironment, importPostmanEnvironment } from './postman.js';
 
 /** Returns { collections: [], environments: [], globals: null|[] } */
@@ -29,7 +30,7 @@ export function importAny(text, filename = '') {
   if (!data || typeof data !== 'object') throw new Error('Unsupported import format');
 
   if (isPostmanCollection(data)) result.collections.push(importPostmanCollection(data));
-  else if (data.openapi || data.swagger) result.collections.push(importOpenApi(data));
+  else if (data.openapi || data.swagger) result.collections.push(importOpenApi(data, filename));
   else if (data.log?.entries) result.collections.push(importHar(data, filename));
   else if (data._type === 'export' && Array.isArray(data.resources)) Object.assign(result, importInsomnia(data));
   else if (data.version === 1 && (Array.isArray(data.collections) || Array.isArray(data.environments))) {
@@ -198,9 +199,11 @@ function responseHeaders(root, resp) {
   return out;
 }
 
-function importOpenApi(spec) {
+function importOpenApi(spec, filename = '') {
   const isV2 = !!spec.swagger;
   const c = newCollection({ name: spec.info?.title || 'API', description: spec.info?.description || '' });
+  // kept so responses can be checked against the spec (contract tests)
+  c.apiSpec = makeApiSpec(spec, filename);
   let baseUrl = 'http://localhost';
   if (isV2) baseUrl = `${(spec.schemes || ['https'])[0]}://${spec.host || 'localhost'}${spec.basePath || ''}`;
   else if (spec.servers?.[0]?.url) {
