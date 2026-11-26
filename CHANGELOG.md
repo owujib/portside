@@ -9,6 +9,14 @@
   built-in speech voice; `--no-voice` for captions only). The recorder runs an isolated browser (no extensions or
   sync) and `scripts/webm-seekable.mjs` adds the duration and seek index that browser recordings leave out.
 
+### OpenAPI / Swagger import
+- Every response becomes a saved example: one per named example and content type, with the status text, declared
+  response headers and `Content-Type`; `4XX`-style ranges and `default` responses get a real status code.
+- Examples are linked to the request they answer, using the parameter and request body examples of the same name.
+- Schema samples leave out `readOnly` fields in requests and `writeOnly` ones in responses; XML responses get XML.
+- Swagger 2 `x-example` / `x-examples` on parameters and bodies are used.
+- Postman export keeps an example's original request with the request's headers, auth and body.
+
 ### Fixes
 - The command-line runner could crash with "store.vault is not a function" (its file mode had no vault).
 - The runner showed "21/15 requests" when `pm.execution.setNextRequest` repeated requests.

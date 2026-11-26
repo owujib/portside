@@ -247,7 +247,15 @@ function itemOut(n) {
     request,
     response: (n.examples || []).map((e) => ({
       name: e.name,
-      originalRequest: e.request ? { method: e.request.method, header: [], url: { raw: e.request.url } } : request,
+      // the request's own headers, auth and body, with the example's method, URL and raw body where it has them
+      originalRequest: e.request
+        ? {
+            ...request,
+            method: e.request.method || request.method,
+            url: !e.request.url || e.request.url === n.url ? request.url : { raw: e.request.url },
+            ...(e.request.body && request.body?.mode === 'raw' ? { body: { ...request.body, raw: e.request.body } } : {}),
+          }
+        : request,
       status: e.status,
       code: e.code,
       _postman_previewlanguage: e.previewLanguage || 'json',

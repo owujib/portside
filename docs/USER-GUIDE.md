@@ -272,9 +272,21 @@ variables* fills in their current values. **Ctrl+Shift+C** copies the request as
 | --- | --- |
 | Postman collections v2.0 / v2.1 | Folders, auth, scripts, examples, variables |
 | Postman environments, globals, data dumps | A data dump brings a whole Postman account export |
-| OpenAPI 3.x, Swagger 2.0 (JSON or YAML) | Folders by tag, path variables, example bodies |
+| OpenAPI 3.x, Swagger 2.0 (JSON or YAML) | Folders by tag, path variables, example bodies, and a saved example for every response (see below) |
 | Insomnia v4, HAR, cURL | |
 | Dispatch workspace backup | Everything in a workspace |
+
+**Example responses from OpenAPI.** Each response in the spec becomes a saved example under its request, ready
+for docs and mock servers:
+
+- one example per named example (`examples:` in OpenAPI 3) and per content type, so a `200` with *available* and
+  *sold* examples in JSON and XML gives four;
+- the status code and text (`404 Not Found`; `4XX` becomes 400, `default` becomes 500 when there are success
+  responses), the declared response headers and the right `Content-Type`;
+- a body from the spec's example, or a sample built from the schema when it has none (XML for XML responses;
+  `readOnly` fields are left out of request bodies and `writeOnly` ones out of responses);
+- the request it answers: when a parameter or request body has an example with the same name as the response
+  example (*sold* and *sold*), the saved example uses those inputs, and the mock server and Postman export keep them.
 
 **Export:** right-click a collection › *Export* (Postman v2.1, so it opens in Postman too), an environment ›
 *Export*, or a whole workspace from **File › Workspaces and export** or Settings › Data. Secrets are left out
