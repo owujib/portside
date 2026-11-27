@@ -116,6 +116,7 @@ Try it offline: import `examples/demo.postman_collection.json`, create an enviro
 - Saved examples per request (editable)
 - Tabs with unsaved-change tracking (drafts survive a page reload), duplicate tab, middle-click close
 - History grouped by day, searchable, re-open or save to a collection
+- Forks and change requests: fork a collection, propose your changes, review them with a side-by-side diff and comments, and merge (three-way, item by item); update a fork from its original
 - Collection and folder descriptions, request docs
 
 **Everyday use**
@@ -139,11 +140,15 @@ Try it offline: import `examples/demo.postman_collection.json`, create an enviro
 
 **Other protocols**
 - WebSocket client (custom headers, subprotocols, saved messages, text/JSON/binary, message log)
+- Socket.IO (v2–4, namespaces, auth payload, events with acknowledgements)
+- MQTT 3.1.1 over TCP, TLS or WebSocket (QoS 0–2, retained messages, wildcard subscriptions, last will)
+- gRPC: unary and streaming calls, metadata, deadlines, status and trailers; services from server reflection or `.proto` files, messages as protobuf JSON
 - GraphQL over HTTP with schema fetching
 
 **Import / export**
 - Import: Postman collections v2.0/v2.1, Postman environments, globals and data dumps, OpenAPI 3.x and Swagger 2.0 (JSON/YAML, from file, text or URL), Insomnia v4, HAR, cURL
-- Export: Postman collection v2.1, Postman environment/globals, full workspace backup
+- Export: Postman collection v2.1, OpenAPI 3.0 (YAML/JSON), Postman environment/globals, full workspace backup
+- OpenAPI specs stay attached to the collection: responses are checked against them (contract tests), and a newer version of the spec updates the collection without losing your edits
 - Code snippets: cURL, HTTPie, wget, PowerShell, JS fetch, Node axios, Node native, Python requests, Go, Java OkHttp, C# HttpClient, PHP cURL, Ruby, Rust reqwest, Swift
 
 **Storage and safety**
@@ -170,6 +175,12 @@ npx dispatch run "Dispatch Demo" -e "Local" -n 3 -d data.csv --reporter-json rep
 ```
 
 Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations`, `-d/--data <csv|json>`, `--folder <name>`, `--delay <ms>`, `--bail`, `--insecure`, `--timeout <ms>`, `--workspace <name>`, `--env-var key=value`, `--spec <openapi.yaml>` (check responses against a spec), `--no-contract`, `--reporter-json <file>`. Exits with code 1 when any test or request fails, including responses that break the collection's OpenAPI spec.
+
+Export a collection as an OpenAPI 3.0 spec:
+
+```bash
+npx dispatch openapi "Dispatch Demo" -o openapi.yaml   # .json for JSON; without -o it prints YAML
+```
 
 ## Keyboard shortcuts
 
@@ -208,14 +219,15 @@ Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations
 ## Not included (yet)
 
 - Hosted cloud services: comments, public API network, published documentation (team sharing is available through the optional self-hosted [sync server](docs/SYNC.md))
-- gRPC, Socket.IO, MQTT, Postman Flows, API design/spec editor, Postbot
+- Postman Flows, a visual API design editor, Postbot
 - Proxy/interceptor capture of browser traffic
 
 ## Project layout
 
 ```
 server/        Express API, HTTP engine, auth, pm.* sandbox, runner, mocks, monitors, WS relay
-server/convert Postman / OpenAPI / Insomnia / HAR / cURL importers and Postman exporter
+server/convert Postman / OpenAPI / Insomnia / HAR / cURL importers, Postman and OpenAPI exporters
+server/protocols  Socket.IO, MQTT and gRPC clients (with a protobuf codec)
 shared/        Data model, URL + variable helpers, cURL parser, code generators (used by server and UI)
 client/        React UI (Vite)
 server/sync    Sync client: synced form, three-way merge, sync engine

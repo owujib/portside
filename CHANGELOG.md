@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.3.0 (2026-11-27)
 
 ### Forks and change requests
 - **Fork…** a collection (into this or another workspace): a copy with its own ids that remembers its original.
@@ -29,6 +29,20 @@
 - No new dependencies: the protocols run on Node's own `http2`, `net` and `tls` and the WebSocket library
   Dispatch already uses.
 
+### Update a collection from a newer spec
+- Re-importing an OpenAPI / Swagger spec updates the collection that came from it instead of making a copy: the
+  Import dialog offers it when the spec's title matches, and the API spec tab has **Update from a newer version…**.
+- A three-way merge: what you haven't edited since the import takes the spec's new version (name, description,
+  URL and parameters, headers, body, saved examples); what you edited stays. Scripts, auth, settings and your own
+  examples and requests are never touched. New operations go in the folder of their tag.
+- A preview lists what will be added, updated, kept and is gone from the spec before anything is saved; removing
+  operations that left the spec is opt-in.
+
+### Fixes
+- Postman import and export keep the request headers of saved examples (`originalRequest`).
+
+## v2.2.0 (2026-11-26)
+
 ### Pro course
 - `docs/PRO-COURSE.md`: a hands-on course (12 lessons, exercises, a `pm` cheat sheet and recipes) with a companion
   collection, environment and data file in `examples/`, all run by the test suite against the built-in `/echo` endpoint.
@@ -46,15 +60,6 @@
 - A collection's new **API spec** tab shows the spec, turns checking on or off, and attaches or replaces a spec
   on any collection (file, paste or link).
 - Command line: `--spec <file>` checks any collection against a spec, `--no-contract` turns the checks off.
-
-### Update a collection from a newer spec
-- Re-importing an OpenAPI / Swagger spec updates the collection that came from it instead of making a copy: the
-  Import dialog offers it when the spec's title matches, and the API spec tab has **Update from a newer version…**.
-- A three-way merge: what you haven't edited since the import takes the spec's new version (name, description,
-  URL and parameters, headers, body, saved examples); what you edited stays. Scripts, auth, settings and your own
-  examples and requests are never touched. New operations go in the folder of their tag.
-- A preview lists what will be added, updated, kept and is gone from the spec before anything is saved; removing
-  operations that left the spec is opt-in.
 
 ### OpenAPI / Swagger import
 - Every response becomes a saved example: one per named example and content type, with the status text, declared
