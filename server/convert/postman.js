@@ -136,7 +136,9 @@ function requestIn(item) {
     headers: kvIn(Array.isArray(res.header) ? res.header : []),
     body: res.body || '',
     previewLanguage: res._postman_previewlanguage || 'json',
-    request: res.originalRequest ? { method: res.originalRequest.method || req.method, url: urlIn(res.originalRequest.url).url, body: res.originalRequest.body?.raw || '' } : null,
+    request: res.originalRequest
+      ? { method: res.originalRequest.method || req.method, url: urlIn(res.originalRequest.url).url, headers: kvIn(Array.isArray(res.originalRequest.header) ? res.originalRequest.header : []), body: res.originalRequest.body?.raw || '' }
+      : null,
   }));
   return req;
 }
@@ -257,6 +259,7 @@ function itemOut(n) {
             method: e.request.method || request.method,
             url: !e.request.url || e.request.url === n.url ? request.url : { raw: e.request.url },
             ...(e.request.body && request.body?.mode === 'raw' ? { body: { ...request.body, raw: e.request.body } } : {}),
+            ...(e.request.headers?.length ? { header: kvOut(e.request.headers) } : {}),
           }
         : request,
       status: e.status,
