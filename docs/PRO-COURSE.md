@@ -11,6 +11,8 @@ tests, so all of it works as written.
 
 > 🎬 **Prefer to watch first?** [The Pro Course video](video/dispatch-pro-course.webm) walks through the main
 > lessons in about six minutes, with captions. It plays in any modern browser (drag the file into a tab).
+> [Part 2, what's new](video/dispatch-whats-new.webm) shows the features added since: OpenAPI specs that stay in
+> sync, export to OpenAPI, Socket.IO, MQTT and gRPC, and forks with change requests.
 
 **Lessons**
 

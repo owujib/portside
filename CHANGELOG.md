@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Docs
+- Part 2 of the video course, *What's new* (`docs/video/dispatch-whats-new.webm`, `npm run docs:video2`): OpenAPI
+  import and contract checks, updating a collection from a newer spec, export to OpenAPI, Socket.IO, MQTT and gRPC,
+  forks and change requests. Narrated with Windows' OneCore voice, paced with SSML pauses.
+- `examples/bookstore-v1.openapi.yaml` and `bookstore-v1.1.openapi.yaml`: a small spec in two versions to try
+  updating a collection from a newer spec; `scripts/demo-servers.mjs` runs gRPC, MQTT and Socket.IO servers to try
+  the connection requests against.
+
 ## v2.3.0 (2026-11-27)
 
 ### Forks and change requests

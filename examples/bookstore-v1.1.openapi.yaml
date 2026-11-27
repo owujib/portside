@@ -1,0 +1,120 @@
+openapi: 3.0.3
+info:
+  title: Bookstore API
+  version: 1.1.0
+  description: Version 1.1 of the small example API used in the "What's new" video (part 2).
+servers:
+  - url: http://localhost:4000/v1
+tags:
+  - name: Books
+  - name: Orders
+paths:
+  /books:
+    get:
+      tags: [Books]
+      summary: List books
+      parameters:
+        - name: author
+          in: query
+          schema: { type: string }
+          example: Le Guin
+        - name: limit
+          in: query
+          schema: { type: integer, maximum: 100 }
+          example: 20
+      responses:
+        '200':
+          description: The books
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Book' }
+              example:
+                - { id: 1, title: The Dispossessed, author: Ursula K. Le Guin, price: 12.5, isbn: '9780061054884' }
+  /books/{bookId}:
+    get:
+      tags: [Books]
+      summary: Get a book
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema: { type: integer }
+          example: 1
+      responses:
+        '200':
+          description: The book
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Book' }
+              example: { id: 1, title: The Dispossessed, author: Ursula K. Le Guin, price: 12.5 }
+        '404':
+          description: No such book
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { message: Book not found }
+  /orders:
+    post:
+      tags: [Orders]
+      summary: Place an order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderInput' }
+            example: { bookId: 1, quantity: 2 }
+      responses:
+        '201':
+          description: The order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example: { id: 501, bookId: 1, quantity: 2, status: placed }
+  /orders/{orderId}:
+    get:
+      tags: [Orders]
+      summary: Track an order
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: { type: integer }
+          example: 501
+      responses:
+        '200':
+          description: The order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example: { id: 501, bookId: 1, quantity: 2, status: shipped }
+components:
+  schemas:
+    Book:
+      type: object
+      required: [id, title, price]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        author: { type: string }
+        price: { type: number }
+        isbn: { type: string }
+    OrderInput:
+      type: object
+      required: [bookId, quantity]
+      properties:
+        bookId: { type: integer }
+        quantity: { type: integer, minimum: 1 }
+    Order:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: integer }
+        bookId: { type: integer }
+        quantity: { type: integer }
+        status: { type: string, enum: [placed, shipped] }
+    Error:
+      type: object
+      properties:
+        message: { type: string }

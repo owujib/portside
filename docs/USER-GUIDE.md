@@ -101,6 +101,10 @@ several; the `google/protobuf` well-known types are built in). After a reflectio
 from reflection here* keeps it with the request. Messages use the protobuf JSON mapping: field names in
 lowerCamelCase, 64-bit numbers as strings, enums by name, bytes as Base64, timestamps as dates.
 
+**Trying them out.** `node scripts/demo-servers.mjs` (from a source checkout) starts small local servers to connect
+to: gRPC with reflection at `grpc://localhost:4910` (`hello.Greeter`: unary, server stream, bidirectional stream and
+an error), an MQTT broker at `mqtt://localhost:4911` and Socket.IO at `http://localhost:4912`.
+
 ## 4. Organize requests in collections
 
 A **collection** is a folder of saved requests, with optional sub-folders, and its own variables, authorization,
