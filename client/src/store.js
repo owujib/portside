@@ -633,6 +633,9 @@ export const useStore = create((set, get) => ({
   exportCollection(id) {
     downloadUrl(`/api/ws/${get().wid}/export/collection/${id}`);
   },
+  exportOpenApi(id, format = 'yaml') {
+    downloadUrl(`/api/ws/${get().wid}/export/openapi/${id}?format=${format}`);
+  },
 
   async saveExample(tabId) {
     const t = get().tabs.find((x) => x.id === tabId);

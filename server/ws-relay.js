@@ -1,6 +1,7 @@
 // WebSocket relay: the browser talks to /api/ws-relay, the server talks to the target.
 // Lets you set custom headers / skip TLS verification, which browsers cannot do directly.
 import WebSocket, { WebSocketServer } from 'ws';
+import { openProtocol } from './protocols/relay.js';
 
 export function attachWsRelay(server, store, guard) {
   const wss = new WebSocketServer({ noServer: true });
@@ -11,6 +12,7 @@ export function attachWsRelay(server, store, guard) {
 
   wss.on('connection', (client) => {
     let target = null;
+    let other = null; // a Socket.IO, MQTT or gRPC connection
     const send = (obj) => client.readyState === WebSocket.OPEN && client.send(JSON.stringify({ ts: Date.now(), ...obj }));
 
     client.on('message', (raw) => {
@@ -19,6 +21,20 @@ export function attachWsRelay(server, store, guard) {
         msg = JSON.parse(raw.toString());
       } catch {
         return send({ type: 'error', message: 'Bad control message' });
+      }
+      if (msg.type === 'connect' && msg.protocol && msg.protocol !== 'websocket') {
+        target?.terminate();
+        target = null;
+        other?.close();
+        other = openProtocol(msg, send, store);
+        return;
+      }
+      if (other) {
+        if (msg.type === 'disconnect') {
+          other.close();
+          other = null;
+        } else other.handle(msg);
+        return;
       }
       if (msg.type === 'connect') {
         if (target) target.terminate();
@@ -66,6 +82,9 @@ export function attachWsRelay(server, store, guard) {
         if (target) target.close(Number(msg.code) || 1000, msg.reason || '');
       }
     });
-    client.on('close', () => target?.terminate());
+    client.on('close', () => {
+      target?.terminate();
+      other?.close();
+    });
   });
 }

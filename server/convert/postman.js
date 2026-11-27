@@ -227,9 +227,12 @@ function urlOut(r) {
   return o;
 }
 
+// Postman's collection format has WebSocket requests but no Socket.IO, MQTT or gRPC ones: those stay out of the export
+const postmanCan = (n) => n.type !== 'ws' || !n.protocol || n.protocol === 'websocket';
+
 function itemOut(n) {
   if (n.type === 'folder') {
-    return { name: n.name, description: n.description || undefined, item: n.items.map(itemOut), auth: authOut(n.auth), event: scriptsOut(n.scripts) };
+    return { name: n.name, description: n.description || undefined, item: n.items.filter(postmanCan).map(itemOut), auth: authOut(n.auth), event: scriptsOut(n.scripts) };
   }
   if (n.type === 'ws') {
     return { name: n.name, request: { method: 'GET', header: kvOut(n.headers), url: { raw: n.url } }, protocolProfileBehavior: { websocket: true } };
@@ -270,7 +273,7 @@ export function exportPostmanCollection(c) {
   return JSON.parse(
     JSON.stringify({
       info: { _postman_id: c.id, name: c.name, description: c.description || undefined, schema: SCHEMA },
-      item: c.items.map(itemOut),
+      item: c.items.filter(postmanCan).map(itemOut),
       auth: authOut(c.auth),
       event: scriptsOut(c.scripts),
       variable: c.variables?.length ? c.variables.map((v) => ({ key: v.key, value: initialOf(v), type: 'string', disabled: v.enabled === false || undefined })) : undefined,

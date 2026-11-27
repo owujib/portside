@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { walk } from '@shared/model.js';
+import { walk, connBadge } from '@shared/model.js';
 import { useStore } from '../store.js';
 import { Icon, MethodBadge } from './ui.jsx';
 import { copyAsCurl } from '../copyRequest.js';
@@ -46,7 +46,7 @@ export default function CommandPalette({ close }) {
       walk(c, (n, parent) => {
         const path = n.type === 'collection' ? '' : c.name;
         if (n.type === 'request') out.push({ group: 'Requests', label: n.name, sub: `${path} · ${n.url}`, method: n.method, run: () => s.openItem(c.id, n.id) });
-        else if (n.type === 'ws') out.push({ group: 'Requests', label: n.name, sub: `${path} · ${n.url}`, method: 'WS', run: () => s.openItem(c.id, n.id) });
+        else if (n.type === 'ws') out.push({ group: 'Requests', label: n.name, sub: `${path} · ${n.url}`, method: connBadge(n), run: () => s.openItem(c.id, n.id) });
         else if (n.type === 'folder') out.push({ group: 'Folders', label: n.name, sub: path, icon: 'folder', run: () => (s.toggleExpanded(n.id, true), s.openItem(c.id, n.id)) });
         else out.push({ group: 'Collections', label: n.name, icon: 'box', run: () => (s.toggleExpanded(n.id, true), s.openItem(c.id, c.id)) });
       });

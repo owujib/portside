@@ -81,6 +81,26 @@ headers, authentication and body.
 
 To keep the request, press **Ctrl+S**: choose a name and a collection (or create one).
 
+### WebSocket, Socket.IO, MQTT and gRPC
+
+**New › WebSocket**, **Socket.IO**, **MQTT** or **gRPC** opens a connection request; the drop-down left of the
+URL switches between them. Press **Connect**, then send messages: everything sent (↑) and received (↓) is listed
+below with its time, and a click expands a message. Connection requests are saved in collections like any other
+request, and `{{variables}}` work in URLs, messages, topics, events and metadata.
+
+| Protocol | URL | What you send |
+| --- | --- | --- |
+| WebSocket | `ws://` or `wss://` | Text, JSON or binary (Base64) messages; headers and subprotocols in their tabs |
+| Socket.IO | `http://host:port/namespace` | Events: an event name and its data (JSON or text). *Ask for an acknowledgement* shows the server's answer; with *A JSON list is the list of arguments*, `[1, 2]` sends two arguments. Settings: the path (`/socket.io/`), the server version (3–4 or 2) and the `auth` payload. Events the server sends show with their names, and acknowledgements it asks for are answered. |
+| MQTT | `mqtt://`, `mqtts://`, `ws://`, `wss://` | Messages to a topic at QoS 0, 1 or 2, optionally retained. The **Subscriptions** tab lists the topics subscribed to on connect (`+` and `#` wildcards); while connected, subscribe and unsubscribe right away. **Connection**: client ID, user name and password, keep alive, clean session and a last will. MQTT 3.1.1. |
+| gRPC | `grpc://host:port`, `grpcs://` for TLS | Pick a method, write the request message as JSON (**Use example message** fills in every field), press **Invoke**. Server streams list each response; for client and bidirectional streams, **Send** adds messages and **End stream** finishes. The status (`0 OK`, `5 NOT_FOUND`…) and trailers end each call. Metadata goes in the **Metadata** tab, a deadline in Settings. |
+
+**gRPC services.** By default Dispatch asks the server for its services (*server reflection*). For servers
+without reflection, paste the `.proto` files on the **Service definition** tab (one after another if there are
+several; the `google/protobuf` well-known types are built in). After a reflection connect, *Save the definition
+from reflection here* keeps it with the request. Messages use the protobuf JSON mapping: field names in
+lowerCamelCase, 64-bit numbers as strings, enums by name, bytes as Base64, timestamps as dates.
+
 ## 4. Organize requests in collections
 
 A **collection** is a folder of saved requests, with optional sub-folders, and its own variables, authorization,
@@ -336,7 +356,23 @@ they are, and from then on they update field by field.
 
 **Export:** right-click a collection › *Export* (Postman v2.1, so it opens in Postman too), an environment ›
 *Export*, or a whole workspace from **File › Workspaces and export** or Settings › Data. Secrets are left out
-unless you tick *Include secrets*.
+unless you tick *Include secrets*. Postman's format has no Socket.IO, MQTT or gRPC requests, so those are left
+out of a Postman export (a workspace backup keeps them).
+
+**Export as OpenAPI.** Right-click a collection › *Export as OpenAPI 3.0* (or **Export as OpenAPI** on its *API
+spec* tab) writes a YAML spec of its HTTP requests:
+
+- each request is an operation: the path from its URL (`:id` and `{{id}}` become `{id}`), its query parameters,
+  headers and body with their values as examples and a schema worked out from them;
+- saved examples become the documented responses, with their status, headers and bodies (several examples of
+  one status become named examples);
+- folders become tags, the collection's auth a security scheme (requests with their own auth, or none, say so),
+  and the `baseUrl` variable the server;
+- when the collection has an API spec (imported from OpenAPI, or attached), the responses keep that spec's
+  schemas, descriptions and components, so an imported spec survives the round trip.
+
+From the command line: `dispatch openapi "My API" -o openapi.yaml` (a `.json` name writes JSON; without `-o`
+the spec goes to the screen), also for a collection file.
 
 ## 14. Work with your team (sync)
 

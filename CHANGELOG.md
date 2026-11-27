@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Export to OpenAPI
+- Right-click a collection › **Export as OpenAPI 3.0**, or **Export as OpenAPI** on the API spec tab: requests
+  become operations (path templates, query, header and path parameters, request bodies with inferred schemas),
+  saved examples become responses, folders tags, auth a security scheme and `baseUrl` the server.
+- A collection with an API spec keeps that spec's response schemas and components in the export.
+- `dispatch openapi <collection> [-o openapi.yaml|json]` on the command line.
+
+### Socket.IO, MQTT and gRPC
+- Connection requests now speak four protocols, picked next to the URL: WebSocket, **Socket.IO** (Socket.IO 2–4,
+  namespaces, auth payload, events with acknowledgements), **MQTT 3.1.1** (TCP, TLS and WebSocket; QoS 0–2,
+  retained messages, subscriptions with wildcards, last will) and **gRPC** (unary, server, client and
+  bidirectional streaming; metadata, deadlines, status and trailers).
+- gRPC services come from server reflection (v1 and v1alpha) or from pasted `.proto` files; messages are written
+  and shown as protobuf JSON, and the editor fills in an example message for the chosen method.
+- No new dependencies: the protocols run on Node's own `http2`, `net` and `tls` and the WebSocket library
+  Dispatch already uses.
+
 ### Pro course
 - `docs/PRO-COURSE.md`: a hands-on course (12 lessons, exercises, a `pm` cheat sheet and recipes) with a companion
   collection, environment and data file in `examples/`, all run by the test suite against the built-in `/echo` endpoint.

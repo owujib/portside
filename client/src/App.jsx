@@ -34,6 +34,9 @@ function TabContent() {
           <button className="btn" onClick={() => s.newRequestTab('ws')}>
             New WebSocket
           </button>
+          <button className="btn" onClick={() => s.newRequestTab('ws', { protocol: 'grpc' })}>
+            New gRPC request
+          </button>
           <button className="btn" onClick={() => s.openModal({ type: 'import' })}>
             Import
           </button>

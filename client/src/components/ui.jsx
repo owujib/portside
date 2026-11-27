@@ -68,7 +68,7 @@ export function IconButton({ icon, title, onClick, className = '', size = 14, ac
 }
 
 export const methodColor = (m) =>
-  ({ GET: 'var(--m-get)', POST: 'var(--m-post)', PUT: 'var(--m-put)', PATCH: 'var(--m-patch)', DELETE: 'var(--m-delete)', HEAD: 'var(--m-head)', OPTIONS: 'var(--m-options)', WS: 'var(--m-ws)' })[m] || 'var(--text-dim)';
+  ({ GET: 'var(--m-get)', POST: 'var(--m-post)', PUT: 'var(--m-put)', PATCH: 'var(--m-patch)', DELETE: 'var(--m-delete)', HEAD: 'var(--m-head)', OPTIONS: 'var(--m-options)', WS: 'var(--m-ws)', SIO: 'var(--m-ws)', MQTT: 'var(--m-ws)', gRPC: 'var(--m-patch)' })[m] || 'var(--text-dim)';
 
 export function MethodBadge({ method, short = true }) {
   const label = short ? ({ DELETE: 'DEL', OPTIONS: 'OPT', PATCH: 'PATCH' }[method] || method) : method;

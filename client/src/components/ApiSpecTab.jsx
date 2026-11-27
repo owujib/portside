@@ -141,6 +141,7 @@ export default function ApiSpecTab({ collectionId }) {
   const mutateCollection = useStore((s) => s.mutateCollection);
   const openModal = useStore((s) => s.openModal);
   const toast = useStore((s) => s.toast);
+  const exportOpenApi = useStore((s) => s.exportOpenApi);
   const role = useCollectionRole(collectionId);
   const canEdit = canRole(role, 'edit');
   const [replacing, setReplacing] = useState(false);
@@ -249,10 +250,13 @@ export default function ApiSpecTab({ collectionId }) {
             <button className="btn btn-sm" disabled={!canEdit} onClick={remove}>
               Remove
             </button>
+            <button className="btn btn-sm" disabled={!canEdit} onClick={() => exportOpenApi(collectionId)} title="The collection's requests as an OpenAPI 3.0 document, keeping this spec's response schemas">
+              Export as OpenAPI
+            </button>
           </div>
           <p className="hint" style={{ marginTop: 16 }}>
             In CI: <code>dispatch run "{col.name}"</code> checks responses too; add <code>--no-contract</code> to skip it, or <code>--spec openapi.yaml</code> to check a collection file
-            against a spec.
+            against a spec. <code>dispatch openapi "{col.name}" -o openapi.yaml</code> writes the collection as a spec.
           </p>
         </>
       ) : canEdit ? (

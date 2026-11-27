@@ -70,17 +70,33 @@ export function normalizeRequest(r) {
   };
 }
 
+// The protocols of a connection item (type 'ws'): a plain WebSocket, or Socket.IO, MQTT or gRPC.
+export const PROTOCOLS = {
+  websocket: { label: 'WebSocket', badge: 'WS', placeholder: 'wss://echo.example.com' },
+  socketio: { label: 'Socket.IO', badge: 'SIO', placeholder: 'http://localhost:3000/namespace' },
+  mqtt: { label: 'MQTT', badge: 'MQTT', placeholder: 'mqtt://broker.example.com:1883' },
+  grpc: { label: 'gRPC', badge: 'gRPC', placeholder: 'grpc://localhost:50051' },
+};
+export const protocolOf = (item) => (PROTOCOLS[item?.protocol] ? item.protocol : 'websocket');
+/** The short label shown in the sidebar and tabs for a connection item. */
+export const connBadge = (item) => PROTOCOLS[protocolOf(item)].badge;
+
 export function newWsRequest(partial = {}) {
+  const protocol = PROTOCOLS[partial.protocol] ? partial.protocol : 'websocket';
   return {
     id: uid(),
     type: 'ws',
-    name: 'New WebSocket',
+    protocol,
+    name: `New ${PROTOCOLS[protocol].label}${protocol === 'websocket' || protocol === 'grpc' ? ' request' : ' connection'}`,
     description: '',
     url: '',
     headers: [],
     protocols: '',
-    messages: [{ id: uid(), name: 'Message 1', text: '' }],
+    messages: [{ id: uid(), name: 'Message 1', text: '', ...(protocol === 'socketio' && { event: 'message' }), ...(protocol === 'mqtt' && { topic: '', qos: 0, retain: false }) }],
     settings: { verifySSL: true },
+    ...(protocol === 'socketio' && { socketio: { path: '/socket.io/', version: 4, auth: '' } }),
+    ...(protocol === 'mqtt' && { mqtt: { clientId: '', username: '', password: '', keepalive: 60, clean: true, subscriptions: [{ id: uid(), topic: '#', qos: 0, enabled: true }] } }),
+    ...(protocol === 'grpc' && { grpc: { reflection: true, proto: '', method: '', deadline: 0 } }),
     ...partial,
   };
 }

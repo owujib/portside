@@ -1,7 +1,7 @@
 import { copyAsCurl } from '../copyRequest.js';
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../store.js';
-import { findItem } from '@shared/model.js';
+import { findItem, connBadge } from '@shared/model.js';
 import { downloadUrl } from '../api.js';
 import { Icon, IconButton, MethodBadge, InlineEdit, useMenu, Empty, statusClass, fmtMs } from './ui.jsx';
 import { useCollectionRole, useCollectionAccess, canRole, roleLabel, openAccess } from './CollectionAccess.jsx';
@@ -64,6 +64,9 @@ function SidebarTop() {
             { label: 'HTTP', onClick: () => s.newRequestTab('request'), hint: 'Ctrl+T' },
             { label: 'GraphQL', onClick: () => s.newRequestTab('request', { name: 'GraphQL Request', method: 'POST', body: { mode: 'graphql', graphql: { query: 'query {\n  \n}', variables: '{}' } } }) },
             { label: 'WebSocket', onClick: () => s.newRequestTab('ws') },
+            { label: 'Socket.IO', onClick: () => s.newRequestTab('ws', { protocol: 'socketio' }) },
+            { label: 'MQTT', onClick: () => s.newRequestTab('ws', { protocol: 'mqtt' }) },
+            { label: 'gRPC', onClick: () => s.newRequestTab('ws', { protocol: 'grpc' }) },
             { divider: true },
             { label: 'Collection', onClick: () => s.createCollection('New Collection').then((c) => s.openItem(c.id, c.id)) },
             { label: 'Environment', onClick: () => s.createEnvironment('New Environment') },
@@ -185,6 +188,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
         { label: 'Rename', need: 'edit', onClick: () => setRenaming(node.id), hint: 'F2' },
         { label: 'Duplicate', need: 'edit', onClick: () => s.duplicateCollection(c), hint: 'Ctrl+D' },
         { label: 'Export (Postman v2.1)', need: 'edit', onClick: () => s.exportCollection(c) },
+        { label: 'Export as OpenAPI 3.0', need: 'edit', onClick: () => s.exportOpenApi(c) },
         { divider: true },
         { label: 'Delete', need: 'delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete collection', message: `Delete "${node.name}" and all of its requests? This cannot be undone.`, danger: true, onConfirm: () => s.deleteCollection(c) }) },
       ];
@@ -332,7 +336,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
         {node.type === 'collection' && <Icon name="box" className="tree-icon" />}
         {node.type === 'folder' && <Icon name="folder" className="tree-icon" />}
         {node.type === 'request' && <MethodBadge method={node.method} />}
-        {node.type === 'ws' && <MethodBadge method="WS" />}
+        {node.type === 'ws' && <MethodBadge method={connBadge(node)} />}
         {renaming === node.id ? (
           <InlineEdit
             value={node.name}

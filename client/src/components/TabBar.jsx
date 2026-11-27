@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { connBadge } from '@shared/model.js';
 import { useStore, isDirty } from '../store.js';
 import { Icon, IconButton, MethodBadge, useMenu } from './ui.jsx';
 import EnvSwitcher from './EnvSwitcher.jsx';
@@ -74,7 +75,7 @@ export default function TabBar() {
               }}
               title={t.kind === 'request' ? `${t.draft.method} ${t.draft.url}` : tabTitle(t)}
             >
-              {t.kind === 'request' ? <MethodBadge method={t.draft.method} /> : t.kind === 'ws' ? <MethodBadge method="WS" /> : <Icon name={KIND_ICON[t.kind] || 'file'} />}
+              {t.kind === 'request' ? <MethodBadge method={t.draft.method} /> : t.kind === 'ws' ? <MethodBadge method={connBadge(t.draft)} /> : <Icon name={KIND_ICON[t.kind] || 'file'} />}
               <span className="tab-title">
                 {tabTitle(t)}
                 {runnerCol ? ` · ${runnerCol}` : ''}
@@ -103,6 +104,9 @@ export default function TabBar() {
             { label: 'HTTP request', onClick: () => s.newRequestTab('request'), hint: 'Ctrl+T' },
             { label: 'GraphQL request', onClick: () => s.newRequestTab('request', { name: 'GraphQL Request', method: 'POST', body: { mode: 'graphql', graphql: { query: 'query {\n  \n}', variables: '{}' } } }) },
             { label: 'WebSocket request', onClick: () => s.newRequestTab('ws') },
+            { label: 'Socket.IO connection', onClick: () => s.newRequestTab('ws', { protocol: 'socketio' }) },
+            { label: 'MQTT connection', onClick: () => s.newRequestTab('ws', { protocol: 'mqtt' }) },
+            { label: 'gRPC request', onClick: () => s.newRequestTab('ws', { protocol: 'grpc' }) },
           ])
         }
       />

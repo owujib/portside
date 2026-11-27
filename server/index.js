@@ -18,6 +18,7 @@ import { importAny, importOpenApi } from './convert/index.js';
 import { mergeSpecImport } from './convert/spec-merge.js';
 import { parseSpec, makeApiSpec } from './contract.js';
 import { exportPostmanCollection, exportPostmanEnvironment } from './convert/postman.js';
+import { exportOpenApi, toYaml } from './convert/openapi-export.js';
 import { fetchOAuth2Token, pkcePair } from './auth.js';
 import { uid } from '../shared/model.js';
 import { createGuard } from './guard.js';
@@ -428,6 +429,17 @@ app.get('/api/ws/:wid/export/collection/:id', wrap((req, res) => {
   if (!c) return res.status(404).json({ error: 'not found' });
   requireCollection(req.params.wid, c.id, 'edit'); // viewers and testers use it here, they do not take copies away
   download(res, `${c.name}.postman_collection.json`, exportPostmanCollection(c));
+}));
+// the collection as an OpenAPI 3.0 document (?format=json for JSON, YAML otherwise)
+app.get('/api/ws/:wid/export/openapi/:id', wrap((req, res) => {
+  const c = store.get(req.params.wid, 'collections', req.params.id);
+  if (!c) return res.status(404).json({ error: 'not found' });
+  requireCollection(req.params.wid, c.id, 'edit');
+  const { doc } = exportOpenApi(c);
+  const name = `${c.name}.openapi.${req.query.format === 'json' ? 'json' : 'yaml'}`.replace(/[^\w.\- ]+/g, '_');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  if (req.query.format === 'json') return res.json(doc);
+  res.type('application/yaml').send(toYaml(doc));
 }));
 app.get('/api/ws/:wid/export/environment/:id', wrap((req, res) => {
   const e = store.get(req.params.wid, 'environments', req.params.id);
