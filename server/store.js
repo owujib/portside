@@ -16,7 +16,7 @@ import { uid, newEnvironment } from '../shared/model.js';
 import { Cipher, loadKey, mapSecrets } from './secrets.js';
 
 export const DATA_DIR = path.resolve(process.env.DISPATCH_DATA || 'data');
-export const KINDS = ['collections', 'environments', 'mocks', 'monitors'];
+export const KINDS = ['collections', 'environments', 'mocks', 'monitors', 'reviews']; // reviews: change requests (shared/review.js)
 const HISTORY_CAP = 1000;
 const RESPONSE_CAP = 10;
 const RUNS_CAP = 50;

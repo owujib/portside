@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Forks and change requests
+- **Fork…** a collection (into this or another workspace): a copy with its own ids that remembers its original.
+- From the fork's new **Change requests** tab: see your changes and the original's since the fork, **propose**
+  them as a change request (title, description), and **update the fork from the original**.
+- On the original: open change requests in the sidebar and its Change requests tab, every change with a
+  side-by-side diff, comments, **Merge** (three-way, item by item, keeping changes made meanwhile; a choice per
+  conflicting item), **Decline**, reopen.
+- Synced in shared workspaces: Viewers and Testers propose and comment, only Editors merge; the sync server
+  enforces it and records who proposed, commented and merged.
+
 ### Export to OpenAPI
 - Right-click a collection › **Export as OpenAPI 3.0**, or **Export as OpenAPI** on the API spec tab: requests
   become operations (path templates, query, header and path parameters, request bodies with inferred schemas),

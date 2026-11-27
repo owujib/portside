@@ -34,6 +34,7 @@ export const api = {
   deleteWorkspace: (id) => call('DELETE', `/api/workspaces/${id}`),
   state: (wid) => call('GET', `/api/ws/${wid}/state`),
   put: (wid, kind, obj) => call('PUT', `/api/ws/${wid}/${kind}/${obj.id}`, obj),
+  me: () => call('GET', '/api/me'),
   remove: (wid, kind, id) => call('DELETE', `/api/ws/${wid}/${kind}/${id}`),
   reorder: (wid, kind, ids) => call('POST', `/api/ws/${wid}/${kind}/reorder`, { ids }),
   putGlobals: (wid, values) => call('PUT', `/api/ws/${wid}/globals`, { values }),

@@ -4,6 +4,7 @@ import { useStore } from '../store.js';
 import { findItem, connBadge } from '@shared/model.js';
 import { downloadUrl } from '../api.js';
 import { Icon, IconButton, MethodBadge, InlineEdit, useMenu, Empty, statusClass, fmtMs } from './ui.jsx';
+import { decodeBody } from './ResponsePane.jsx';
 import { useCollectionRole, useCollectionAccess, canRole, roleLabel, openAccess } from './CollectionAccess.jsx';
 
 const RAIL = [
@@ -187,6 +188,8 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
         linked && { label: role === 'admin' || !role ? 'Manage access…' : 'Who has access…', onClick: () => openAccess(c) },
         { label: 'Rename', need: 'edit', onClick: () => setRenaming(node.id), hint: 'F2' },
         { label: 'Duplicate', need: 'edit', onClick: () => s.duplicateCollection(c), hint: 'Ctrl+D' },
+        { label: 'Fork…', onClick: () => s.openModal({ type: 'fork', collectionId: c }) },
+        node.forkOf && { label: 'Propose changes…', onClick: () => s.openCollectionTab(c, 'changes') },
         { label: 'Export (Postman v2.1)', need: 'edit', onClick: () => s.exportCollection(c) },
         { label: 'Export as OpenAPI 3.0', need: 'edit', onClick: () => s.exportOpenApi(c) },
         { divider: true },
@@ -350,6 +353,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
           <span className="tree-name">{node.name}</span>
         )}
         {node.type === 'collection' && <AccessBadge collectionId={col.id} />}
+        {node.type === 'collection' && <ReviewBadge col={col} openChanges={() => s.openCollectionTab(col.id, 'changes')} />}
         <IconButton
           icon="more"
           title="More actions"
@@ -543,7 +547,38 @@ function HistoryPanel() {
           }),
       },
     ]);
-  const open = (h) => s.newRequestTab('request', { ...structuredClone(h.request), id: crypto.randomUUID(), name: h.request?.name && h.request.name !== 'New Request' ? h.request.name : h.url });
+  /** the response saved when this history entry was sent (responses are stored per request, just before the entry) */
+  const responseFor = async (h) => {
+    if (!h.request?.id) return null;
+    const { api } = await import('../api.js');
+    const list = await api.responses(s.wid, h.request.id).catch(() => []);
+    const best = list.reduce((a, r) => (Math.abs(r.ts - h.ts) < Math.abs((a?.ts ?? -Infinity) - h.ts) ? r : a), null);
+    return best && Math.abs(best.ts - h.ts) < 5000 ? api.response(s.wid, h.request.id, best.id).catch(() => null) : null;
+  };
+  const open = (h) => {
+    const id = s.newRequestTab('request', { ...structuredClone(h.request), id: crypto.randomUUID(), name: h.request?.name && h.request.name !== 'New Request' ? h.request.name : h.url });
+    responseFor(h).then((full) => full && s.setTab(id, { result: full }));
+    return id;
+  };
+  const copyResponse = async (h) => {
+    const text = responseFor(h).then((full) => {
+      if (!full?.response) throw new Error('The response for this entry is no longer stored');
+      const { text } = decodeBody(full.response.bodyBase64);
+      try {
+        return JSON.stringify(JSON.parse(text), null, 2);
+      } catch {
+        return text;
+      }
+    });
+    try {
+      // start the clipboard write inside the click (the body is still loading), or the browser refuses it
+      if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+      else await navigator.clipboard.writeText(await text);
+      s.toast('Response copied');
+    } catch (e) {
+      s.toast(await text.then(() => 'Could not copy: ' + e.message, (err) => err.message), 'error');
+    }
+  };
   return (
     <>
       <PanelHead title="History">
@@ -598,6 +633,7 @@ function HistoryPanel() {
                   openMenu({ x: e.clientX, y: e.clientY }, [
                     { label: 'Open in new tab', onClick: () => open(h) },
                     ...(saved ? [{ label: `Open saved request "${saved.node.name}"`, onClick: () => s.openItem(saved.col.id, saved.node.id) }] : []),
+                    { label: 'Copy response (pretty)', disabled: !h.status, onClick: () => copyResponse(h) },
                     { label: 'Copy as cURL', onClick: () => copyAsCurl(h.request || { method: h.method, url: h.url, headers: [], body: { mode: 'none' } }, h.collectionId) },
                     {
                       label: 'Save to collection…',
@@ -692,5 +728,31 @@ function AccessBadge({ collectionId }) {
       {a.mode === 'closed' && <Icon name="lock" size={11} />}
       {!canRole(a.role, 'edit') && <span className="pill">{roleLabel(a.role)}</span>}
     </span>
+  );
+}
+
+/** A fork's marker, and the number of open change requests of a collection. */
+function ReviewBadge({ col, openChanges }) {
+  const open = useStore((s) => s.reviews.filter((r) => r.target === col.id && r.status === 'open').length);
+  return (
+    <>
+      {col.forkOf && (
+        <span className="fork-mark" title={`Fork of ${col.forkOf.name}`}>
+          fork
+        </span>
+      )}
+      {open > 0 && (
+        <span
+          className="review-count"
+          title={`${open} open change request${open === 1 ? '' : 's'}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            openChanges();
+          }}
+        >
+          {open}
+        </span>
+      )}
+    </>
   );
 }

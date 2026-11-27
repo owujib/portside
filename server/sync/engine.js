@@ -1,6 +1,6 @@
 // Optional sync with a self-hosted Dispatch sync server (sync-server/, protocol in docs/SYNC.md).
 // Nothing here runs unless the user connects to a server AND links a workspace: every workspace is local
-// and private until then. Only collections, environments and globals are synced; history, responses,
+// and private until then. Only collections, environments, globals and change requests are synced; history, responses,
 // cookies, the vault, mocks and monitors stay on this computer.
 //
 // Each sync: pull what changed on the server since the last cursor, apply it (three-way merge against the
@@ -11,7 +11,7 @@ import { toSynced, fromSynced, same, e2eKey } from './transform.js';
 import { merge3 } from './merge.js';
 import { uid, cloneWithNewIds } from '../../shared/model.js';
 
-export const SYNC_KINDS = ['collections', 'environments', 'globals'];
+export const SYNC_KINDS = ['collections', 'environments', 'globals', 'reviews'];
 const PROTOCOL = 1;
 
 class SyncError extends Error {
@@ -235,7 +235,7 @@ export class SyncEngine {
   localDocs(wid) {
     const st = this.store.ws(wid);
     const out = [];
-    for (const kind of ['collections', 'environments']) for (const d of st[kind]) out.push({ kind, id: d.id, doc: d });
+    for (const kind of ['collections', 'environments', 'reviews']) for (const d of st[kind] || []) out.push({ kind, id: d.id, doc: d });
     out.push({ kind: 'globals', id: 'globals', doc: { id: 'globals', name: 'Globals', values: st.globals?.values || [] } });
     return out;
   }
@@ -280,6 +280,7 @@ export class SyncEngine {
   /** Why the server would refuse this change for your roles, or null. */
   pushDenied(link, c) {
     const wsEdit = ['editor', 'admin'].includes(link?.role);
+    if (c.kind === 'reviews') return null; // anyone who can see the collection proposes and comments; the server checks the rest
     if (c.kind !== 'collections') return wsEdit ? null : 'you can only view this workspace';
     const role = link?.access?.[c.id]?.role;
     if (!role) return wsEdit ? null : 'only workspace editors can add collections'; // created on this computer
@@ -290,6 +291,14 @@ export class SyncEngine {
   /** Applies one document from the server. Returns what happened. */
   applyRemote(wid, link, rd) {
     const { kind, id } = rd;
+    if (kind === 'reviews' && rd.hidden) {
+      // a change request of a collection you can't see (any more)
+      link.conflicts = link.conflicts.filter((c) => !(c.kind === kind && c.id === id));
+      const had = !!(this.localDoc(wid, kind, id) || this.store.syncBase(wid, kind, id));
+      if (this.localDoc(wid, kind, id)) this.applyLocal(wid, kind, id, null, link);
+      this.store.deleteSyncBase(wid, kind, id);
+      return had ? 'revoked' : 'same';
+    }
     if (kind === 'collections') {
       link.access ||= {};
       if (rd.hidden) {

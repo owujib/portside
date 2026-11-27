@@ -9,13 +9,14 @@ import CommandPalette from './CommandPalette.jsx';
 import { SHORTCUTS, OTHER_SHORTCUTS, keyLabel } from '../shortcuts.js';
 import { CompareResponsesModal } from './ResponseHistory.jsx';
 import SyncModal from './SyncModal.jsx';
+import { ForkModal } from './Reviews.jsx';
 import { NAME } from '../brand.js';
 
 export default function Modals() {
   const modal = useStore((s) => s.modal);
   const close = useStore((s) => s.closeModal);
   if (!modal) return null;
-  const C = { import: ImportModal, save: SaveModal, unsaved: UnsavedModal, confirm: ConfirmModal, prompt: PromptModal, cookies: CookiesModal, vault: VaultModal, settings: SettingsModal, newEntity: NewEntityModal, workspaces: WorkspacesModal, shortcuts: ShortcutsModal, search: CommandPalette, compareResponses: CompareResponsesModal, move: MoveModal, sync: SyncModal, about: AboutModal }[modal.type];
+  const C = { import: ImportModal, save: SaveModal, unsaved: UnsavedModal, confirm: ConfirmModal, prompt: PromptModal, cookies: CookiesModal, vault: VaultModal, settings: SettingsModal, newEntity: NewEntityModal, workspaces: WorkspacesModal, shortcuts: ShortcutsModal, search: CommandPalette, compareResponses: CompareResponsesModal, move: MoveModal, sync: SyncModal, about: AboutModal, fork: ForkModal }[modal.type];
   return C ? <C modal={modal} close={close} /> : null;
 }
 

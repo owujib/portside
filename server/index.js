@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -114,7 +115,7 @@ app.delete('/api/workspaces/:id', wrap((req, res) => {
 
 app.get('/api/ws/:wid/state', wrap((req, res) => {
   const st = store.ws(req.params.wid);
-  res.json({ collections: st.collections, environments: st.environments, globals: st.globals, mocks: st.mocks, monitors: st.monitors });
+  res.json({ collections: st.collections, environments: st.environments, globals: st.globals, mocks: st.mocks, monitors: st.monitors, reviews: st.reviews });
 }));
 
 app.put('/api/ws/:wid/globals', wrap((req, res) => {
@@ -122,7 +123,7 @@ app.put('/api/ws/:wid/globals', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-const KINDS = ['collections', 'environments', 'mocks', 'monitors'];
+const KINDS = ['collections', 'environments', 'mocks', 'monitors', 'reviews'];
 
 // ---------------- collection roles (linked workspaces, see docs/SYNC.md) ----------------
 const ROLE_ACTIONS = { send: 'send its requests', edit: 'change it', delete: 'delete it', manage: 'change who has access' };
@@ -135,6 +136,37 @@ function requireCollection(wid, collectionId, action) {
   throw Object.assign(new Error(`You are a ${role} of “${name}”, so you cannot ${ROLE_ACTIONS[action]}. Ask an admin of the collection for the ${ROLE_HINT[action]} role.`), { status: 403, code: 'COLLECTION_ROLE' });
 }
 monitors.allowed = (wid, collectionId) => sync.can(wid, collectionId, 'send');
+
+// ---------------- change requests (see shared/review.js) ----------------
+/** You, as the author of change requests and comments: your sync account, or this computer's user. */
+function me() {
+  const u = sync.publicAccount()?.user;
+  if (u) return { id: u.id, name: u.name || u.username };
+  try {
+    return { name: os.userInfo().username };
+  } catch {
+    return { name: 'You' };
+  }
+}
+/** Who did what on a change request is recorded here, not taken from the app. Merging needs the Editor role. */
+function reviewUpdate(wid, prev, next) {
+  if (!next.target) throw Object.assign(new Error('A change request needs a target collection'), { status: 400 });
+  const out = {};
+  const who = me();
+  out.author = prev ? prev.author : who;
+  out.target = prev ? prev.target : next.target;
+  out.updatedAt = Date.now();
+  out.comments = (next.comments || []).map((c) => (c.author ? c : { ...c, author: who, at: c.at || Date.now() }));
+  if (next.status !== (prev?.status || 'open')) {
+    const isAuthor = !prev || (prev.author?.id ? prev.author.id === who.id : prev.author?.name === who.name);
+    // merging needs the Editor role; closing or reopening someone else's request too
+    if (next.status === 'merged' || !isAuthor) requireCollection(wid, out.target, 'edit');
+    if (next.status === 'merged') out.merged = { by: who, at: Date.now() };
+    else if (next.status === 'declined') out.closed = { by: who, at: Date.now() };
+  }
+  return out;
+}
+app.get('/api/me', (req, res) => res.json(me()));
 app.post('/api/ws/:wid/:kind/reorder', wrap((req, res, next) => {
   if (!KINDS.includes(req.params.kind)) return next();
   store.reorder(req.params.wid, req.params.kind, req.body.ids || []);
@@ -146,6 +178,7 @@ app.put('/api/ws/:wid/:kind/:id', wrap((req, res, next) => {
   const obj = { ...req.body, id };
   if (kind === 'collections' && store.get(wid, kind, id)) requireCollection(wid, id, 'edit');
   if (kind === 'monitors') requireCollection(wid, obj.collectionId, 'send');
+  if (kind === 'reviews') Object.assign(obj, reviewUpdate(wid, store.get(wid, kind, id), obj));
   store.put(wid, kind, obj);
   if (kind === 'monitors') monitors.schedule(wid, obj);
   res.json(obj);

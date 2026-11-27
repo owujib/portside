@@ -448,6 +448,33 @@ What a Viewer sees: the request is readable, **Send** and **Save** are disabled,
 variables) rather than in a shared environment. Environments are shared with the whole workspace; a collection's
 own settings only reach its members.
 
+### Forks and change requests
+
+To change a collection you can't edit, or to work on a bigger change before it goes live, **fork** it:
+right-click the collection › **Fork…**, give the fork a name and pick a workspace (one of your own keeps it
+private). The fork is your copy: change, send and run it freely.
+
+When it's ready, open the fork's **Change requests** tab: it shows where the fork came from, how many changes it
+has, and how many the original had since. **Propose changes…** asks for a title and a description, lists your
+changes, and sends a *change request* to the original. Proposing again later updates the open request.
+**Update from *original*…** brings the original's changes into your fork; your own changes stay.
+
+On the original, the sidebar shows the number of open change requests, and its **Change requests** tab lists them.
+A change request shows every change (added, removed, changed with the parts that changed, moved), each with a
+side-by-side diff, and comments.
+
+- **Merge** (Editors and Admins of the collection) brings the changes in, item by item, against the version the
+  fork started from: **changes made to the collection meanwhile are kept**. A request changed on both sides in
+  different places (say, its body in the fork and a header in the collection) gets both.
+- When both sides changed the same part, or one side removed what the other changed, the item is marked, and you
+  choose for each one: keep the collection's version or take the proposed one.
+- **Decline** closes the request (Editors, or its author to withdraw it); it can be reopened. Its author can
+  delete a closed one.
+
+In a shared workspace, change requests sync like the collection and are seen by everyone who can see the
+collection: Viewers and Testers can propose changes and comment, and only Editors merge. The sync server records
+who proposed, commented on and merged each one.
+
 ### Day to day
 
 - Press **Sync now**, or turn on **Sync automatically** (a few seconds after you change something, and every 30

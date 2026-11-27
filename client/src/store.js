@@ -15,6 +15,7 @@ import {
   normalizeRequest,
   walk,
 } from '@shared/model.js';
+import { forkCollection, newChangeRequest, updateFork, mergeCollections } from '@shared/review.js';
 
 // UI state (open tabs and drafts, layout, preferences). Kept in localStorage for speed and mirrored to the
 // local server (encrypted in the database), because the desktop app's port, and with it this page's
@@ -97,6 +98,27 @@ const clone = (x) => structuredClone(x);
 export const isDirty = (t) => t.saved != null && snap(t.draft) !== t.saved;
 
 const collectionDraft = (c) => ({ id: c.id, name: c.name, description: c.description || '', auth: c.auth, scripts: c.scripts || { pre: '', test: '' }, variables: c.variables || [] });
+/** The request side of a saved example: method, URL, headers, query params and body as written (variables unresolved,
+ *  so no secret values are copied into the collection). `body` stays a string, as mocks and Postman export expect. */
+const exampleRequest = (d) => {
+  const b = d.body || {};
+  const rows = (list) => (list || []).filter((r) => r.enabled !== false && r.key);
+  let body = '';
+  if (b.mode === 'raw') body = b.raw || '';
+  else if (b.mode === 'urlencoded') body = rows(b.urlencoded).map((r) => `${encodeURIComponent(r.key)}=${encodeURIComponent(r.value ?? '')}`).join('&');
+  else if (b.mode === 'formdata') body = rows(b.formdata).map((r) => `${r.key}: ${r.type === 'file' ? `<file ${r.fileName || ''}>` : r.value ?? ''}`).join('\n');
+  else if (b.mode === 'graphql') body = JSON.stringify({ query: b.graphql?.query || '', variables: b.graphql?.variables || undefined }, null, 2);
+  else if (b.mode === 'binary') body = b.binary?.fileName ? `<file ${b.binary.fileName}>` : '';
+  return {
+    method: d.method,
+    url: d.url,
+    headers: rows(d.headers).map((r) => ({ id: uid(), key: r.key, value: r.value ?? '', enabled: true })),
+    params: rows(d.params).map((r) => ({ id: uid(), key: r.key, value: r.value ?? '', enabled: true })),
+    bodyMode: b.mode || 'none',
+    rawLang: b.mode === 'raw' ? b.rawLang : undefined,
+    body,
+  };
+};
 const folderDraft = (f) => ({ id: f.id, name: f.name, description: f.description || '', auth: f.auth, scripts: f.scripts || { pre: '', test: '' } });
 
 let tabSaveTimer;
@@ -105,6 +127,7 @@ const restored = new Set();
 export const useStore = create((set, get) => ({
   ready: false,
   workspaces: [],
+  reviews: [], // change requests of this workspace's collections (shared/review.js)
   wid: null,
   collections: [],
   environments: [],
@@ -211,6 +234,7 @@ export const useStore = create((set, get) => ({
       globals: st.globals || { values: [] },
       mocks: st.mocks,
       monitors: st.monitors,
+      reviews: st.reviews || [],
       history,
       tabs,
       activeTabId: tabs.some((t) => t.id === tabsSaved.activeTabId) ? tabsSaved.activeTabId : tabs[0]?.id || null,
@@ -545,6 +569,83 @@ export const useStore = create((set, get) => ({
     await api.put(get().wid, 'collections', c);
     return c;
   },
+  // ---------------- forks and change requests ----------------
+  /** A fork's original (in this workspace or another one) and the change requests made from the fork. */
+  async forkOrigin(fork) {
+    const { wid } = get();
+    const owid = fork?.forkOf?.workspaceId || wid;
+    let st = owid === wid ? { collections: get().collections, reviews: get().reviews } : null;
+    if (!st) st = await api.state(owid).catch(() => null);
+    const workspace = get().workspaces.find((w) => w.id === owid);
+    if (!st) return { wid: owid, workspace, original: null, reviews: [] };
+    return { wid: owid, workspace, original: st.collections.find((c) => c.id === fork.forkOf.collectionId) || null, reviews: (st.reviews || []).filter((r) => r.source?.collectionId === fork.id) };
+  },
+  async forkCollection(colId, { name, workspaceId } = {}) {
+    const { wid } = get();
+    const col = get().collections.find((c) => c.id === colId);
+    const fork = forkCollection(col, { workspaceId: wid, name });
+    const target = workspaceId || wid;
+    await api.put(target, 'collections', fork);
+    if (target === wid) set((s) => ({ collections: [...s.collections, fork] }));
+    else await get().loadWorkspace(target);
+    get().toast(`Forked ${col.name}: change it freely, then propose your changes from its Change requests tab`, 'success');
+    get().openCollectionTab(fork.id, 'changes');
+    return fork;
+  },
+  /** Opens a collection's tab on one of its sub-tabs (overview, changes, spec…). */
+  openCollectionTab(colId, sub) {
+    get().openItem(colId, colId);
+    const t = get().tabs.find((x) => x.kind === 'collection' && x.refId === colId);
+    if (t && sub) get().setTabUi(t.id, { tab: sub });
+  },
+  /** Proposes a fork's changes: a new change request, or the fork's open one brought up to date. */
+  async proposeChanges(forkId, { title, description }) {
+    const fork = get().collections.find((c) => c.id === forkId);
+    const origin = await get().forkOrigin(fork);
+    const author = await api.me().catch(() => null);
+    const open = origin.reviews.find((r) => r.status === 'open');
+    const fresh = newChangeRequest(fork, { title, description, author, workspaceId: get().wid });
+    const cr = open ? { ...open, title: fresh.title, description, base: fresh.base, proposed: fresh.proposed, source: fresh.source } : fresh;
+    const saved = await api.put(origin.wid, 'reviews', cr);
+    if (origin.wid === get().wid) set((s) => ({ reviews: [...s.reviews.filter((r) => r.id !== saved.id), saved] }));
+    get().toast(open ? 'Change request updated' : `Change request sent to ${fork.forkOf.name}`, 'success');
+    return saved;
+  },
+  /** Brings the original's changes into a fork (choices: { itemId: 'proposed' } to take the original's side of a conflict). */
+  async updateForkFromOriginal(forkId, choices = {}) {
+    const fork = get().collections.find((c) => c.id === forkId);
+    const { original } = await get().forkOrigin(fork);
+    if (!original) throw new Error('The original collection is not available');
+    const u = updateFork(fork, original, choices);
+    await get().mutateCollection(forkId, (c) => {
+      for (const k of Object.keys(c)) delete c[k];
+      Object.assign(c, u.fork);
+    });
+    get().toast(`${fork.name} is up to date with ${original.name}`, 'success');
+    return u;
+  },
+  async saveReview(review) {
+    const saved = await api.put(get().wid, 'reviews', review);
+    set((s) => ({ reviews: s.reviews.some((r) => r.id === saved.id) ? s.reviews.map((r) => (r.id === saved.id ? saved : r)) : [...s.reviews, saved] }));
+    return saved;
+  },
+  async deleteReview(id) {
+    await api.remove(get().wid, 'reviews', id);
+    set((s) => ({ reviews: s.reviews.filter((r) => r.id !== id) }));
+  },
+  /** Merges a change request into its collection (choices: { itemId: 'proposed' } for conflicts). */
+  async mergeChangeRequest(id, choices = {}) {
+    const r = get().reviews.find((x) => x.id === id);
+    const cur = get().collections.find((c) => c.id === r.target);
+    const m = mergeCollections(r.base, cur, r.proposed, choices);
+    await get().mutateCollection(r.target, (c) => {
+      for (const k of Object.keys(c)) delete c[k];
+      Object.assign(c, m.value);
+    });
+    await get().saveReview({ ...r, status: 'merged' });
+    get().toast(`Merged “${r.title}” into ${cur.name}`, 'success');
+  },
+
   async createCollection(name = 'New Collection', partial = {}) {
     const c = newCollection({ name, ...partial });
     set((s) => ({ collections: [...s.collections, c] }));
@@ -655,7 +756,7 @@ export const useStore = create((set, get) => ({
       headers: r.headers.map(([key, value]) => ({ id: uid(), key, value, enabled: true })),
       body,
       previewLanguage: /json/.test(r.contentType) ? 'json' : /html/.test(r.contentType) ? 'html' : /xml/.test(r.contentType) ? 'xml' : 'text',
-      request: { method: t.draft.method, url: t.draft.url, body: t.draft.body?.raw || '' },
+      request: exampleRequest(t.draft),
     };
     await get().mutateCollection(t.collectionId, (c) => {
       const it = findItem(c, t.draft.id);
@@ -870,7 +971,7 @@ export const useStore = create((set, get) => ({
   /** Re-read collections/environments/globals from the server without touching tabs. */
   async refreshState() {
     const st = await api.state(get().wid);
-    set({ collections: st.collections, environments: st.environments, globals: st.globals || { values: [] }, mocks: st.mocks, monitors: st.monitors });
+    set({ collections: st.collections, environments: st.environments, globals: st.globals || { values: [] }, mocks: st.mocks, monitors: st.monitors, reviews: st.reviews || [] });
     for (const e of st.environments) get().syncTab('environment', e.id, e);
     get().syncTab('globals', 'globals', { values: st.globals?.values || [] });
     for (const c of st.collections) get().syncTab('collection', c.id, collectionDraft(c));

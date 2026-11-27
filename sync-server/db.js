@@ -35,7 +35,12 @@ export const GRANT_WS_ROLES = ['viewer', 'editor', 'admin'];
 // collection roles: viewer reads; tester also sends and runs requests; editor also changes; admin also manages access and deletes
 export const COLL_ROLES = ['viewer', 'tester', 'editor', 'admin'];
 export const COLL_MODES = ['closed', 'open'];
-export const SYNC_KINDS = ['collections', 'environments', 'globals'];
+export const SYNC_KINDS = ['collections', 'environments', 'globals', 'reviews'];
+// a change request (kind 'reviews') belongs to its target collection: who can see the collection sees it
+
+const stableJson = (v) =>
+  Array.isArray(v) ? '[' + v.map(stableJson).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + stableJson(v[k])).join(',') + '}' : JSON.stringify(v ?? null);
+const REVIEW_AUTHOR_FIELDS = ['title', 'description', 'proposed', 'base', 'source'];
 const rank = (list, r) => list.indexOf(r);
 export const id = () => crypto.randomBytes(9).toString('base64url');
 
@@ -312,6 +317,12 @@ export class SyncDb {
     const out = [];
     for (const d of docs) {
       const doc = { kind: d.kind, id: d.id, rev: d.rev, deleted: !!d.deleted, data: d.data ? JSON.parse(d.data) : null, updated: d.updated };
+      if (d.kind === 'reviews') {
+        const target = doc.data?.target || this.reviewTarget(wid, d.id);
+        const visible = !userId || (target && this.collRole(wid, target, userId, ws));
+        out.push(visible ? doc : { kind: d.kind, id: d.id, rev: d.rev, deleted: true, hidden: true, data: null, updated: d.updated });
+        continue;
+      }
       if (d.kind !== 'collections') {
         out.push(doc);
         continue;
@@ -321,6 +332,50 @@ export class SyncDb {
     }
     return { cursor, docs: out };
   }
+  /** The collection a change request is for (also once it was deleted). */
+  reviewTarget(wid, id) {
+    const r = this.q("SELECT data FROM revisions WHERE wid = ? AND kind = 'reviews' AND id = ? AND data IS NOT NULL ORDER BY rev DESC LIMIT 1").get(wid, id);
+    try {
+      return r ? JSON.parse(r.data).target || null : null;
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * Change requests: anyone who can see the collection proposes one and comments; only the author changes what it
+   * proposes; editors (and the author, to close or reopen) change its status, and only editors merge. The author
+   * and the authors of comments and of a merge are set here, from the account that pushes.
+   * Returns why the change is refused, or null (and then stamps c.data).
+   */
+  reviewDenied(wid, user, ws, c, cur) {
+    const prev = cur?.data ? JSON.parse(cur.data) : null;
+    const target = prev?.target || c.data?.target || this.reviewTarget(wid, c.id);
+    const role = target && this.collRole(wid, target, user.id, ws);
+    if (!role) return 'Collection not found';
+    const me = { id: user.id, name: user.name || user.username };
+    const isAuthor = !prev || prev.author?.id === user.id;
+    const editor = rank(COLL_ROLES, role) >= rank(COLL_ROLES, 'editor');
+    if (c.op === 'delete') return prev && !isAuthor && role !== 'admin' ? 'Only its author or an admin of the collection can delete a change request' : null;
+    const d = c.data;
+    if (prev && d.target !== prev.target) return 'A change request cannot move to another collection';
+    const changed = (k) => stableJson(prev?.[k]) !== stableJson(d[k]);
+    if (prev && !isAuthor && REVIEW_AUTHOR_FIELDS.some(changed)) return 'Only its author can change what a change request proposes';
+    const from = prev?.status || 'open';
+    const to = d.status || 'open';
+    if (to !== from || (!prev && to !== 'open')) {
+      if (to === 'merged' && !editor) return `You are a ${role} of this collection: only editors can merge`;
+      if (!editor && !isAuthor) return 'Only its author or an editor can close or reopen a change request';
+    }
+    // comments: others' stay as they were; new ones are yours
+    const before = new Map((prev?.comments || []).map((x) => [x.id, x]));
+    for (const x of prev?.comments || []) if (x.author?.id !== user.id && !(d.comments || []).some((y) => stableJson(y) === stableJson(x)) && !editor) return "You cannot change or remove other people's comments";
+    d.comments = (d.comments || []).map((x) => (before.has(x.id) ? (x.author?.id === user.id || editor ? x : before.get(x.id)) : { ...x, author: me }));
+    d.author = prev ? prev.author : me;
+    if (to === 'merged' && from !== 'merged') d.merged = { by: me, at: Date.now() };
+    if (to === 'declined' && from !== 'declined') d.closed = { by: me, at: Date.now() };
+    return null;
+  }
+
   /**
    * Applies pushed changes. Each one names the revision it was based on; if the document moved on since
    * (someone else pushed first) it is refused as a conflict and the current version is returned instead.
@@ -336,7 +391,8 @@ export class SyncDb {
         // permissions come first, so a refused change never reveals the current version
         let isNewCollection = false;
         let denied = null;
-        if (c.kind !== 'collections') {
+        if (c.kind === 'reviews') denied = this.reviewDenied(wid, user, ws, c, cur);
+        else if (c.kind !== 'collections') {
           if (!canEditWs) denied = "You can view this workspace's environments and globals but not change them";
         } else {
           isNewCollection = !this.q('SELECT 1 FROM coll_access WHERE wid = ? AND doc_id = ?').get(wid, c.id) && !cur;
@@ -397,11 +453,13 @@ export class SyncDb {
     // only changes to things this user may see
     const ws = this.wsRole(wid, userId);
     const seen = new Map();
-    const visible = (r) => r.kind !== 'collections' || (seen.has(r.id) ? seen.get(r.id) : seen.set(r.id, !!this.collRole(wid, r.id, userId, ws)).get(r.id));
+    const canSee = (collId) => (seen.has(collId) ? seen.get(collId) : seen.set(collId, !!(collId && this.collRole(wid, collId, userId, ws))).get(collId));
+    const visible = (r) => (r.kind === 'reviews' ? canSee(this.reviewTarget(wid, r.id)) : r.kind !== 'collections' || canSee(r.id));
     return rows.filter(visible).slice(0, max);
   }
   revision(wid, kind, docId, rev, userId = null) {
     if (userId && kind === 'collections' && !this.collRole(wid, docId, userId)) return null;
+    if (userId && kind === 'reviews' && !this.collRole(wid, this.reviewTarget(wid, docId), userId)) return null;
     const r = this.q('SELECT r.rev, r.deleted, r.data, r.ts, r.device, u.username AS user FROM revisions r LEFT JOIN users u ON u.id = r.user_id WHERE r.wid = ? AND r.kind = ? AND r.id = ? AND r.rev = ?').get(wid, kind, docId, Number(rev));
     return r ? { ...r, deleted: !!r.deleted, data: r.data ? JSON.parse(r.data) : null } : null;
   }

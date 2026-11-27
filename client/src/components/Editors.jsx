@@ -12,6 +12,7 @@ import CodeEditor from './CodeEditor.jsx';
 import DocsView, { DescriptionEditor } from './DocsView.jsx';
 import { SubTabs, Select, Toggle, MethodBadge, InlineEdit, fmtMs, statusClass } from './ui.jsx';
 import ApiSpecTab from './ApiSpecTab.jsx';
+import ChangeRequestsTab from './Reviews.jsx';
 import CollectionAccess, { RoleBanner, useCollectionRole, canRole, roleLabel } from './CollectionAccess.jsx';
 
 function Header({ tab, title, onRename, actions }) {
@@ -55,6 +56,7 @@ export function CollectionEditor({ tab }) {
   const node = col && (isCol ? col : findPath(col, tab.refId)?.at(-1));
   const count = node ? flattenRequests(node).length : 0;
   const role = useCollectionRole(tab.collectionId);
+  const openReviews = useStore((s) => s.reviews.filter((r) => r.target === tab.collectionId && r.status === 'open').length);
 
   return (
     <VarContext.Provider value={{ collectionId: tab.collectionId }}>
@@ -86,11 +88,13 @@ export function CollectionEditor({ tab }) {
             isCol && { id: 'runs', label: 'Runs' },
             isCol && { id: 'spec', label: 'API spec', dot: !!(col?.apiSpec && col.apiSpec.validate !== false) },
             isCol && { id: 'access', label: 'Access' },
+            isCol && { id: 'changes', label: 'Change requests', badge: openReviews || null, dot: !!col?.forkOf && !openReviews },
           ]}
         />
         <RoleBanner collectionId={tab.collectionId} name={col?.name} />
         <div className="entity-body">
           {t === 'access' && isCol && <CollectionAccess collectionId={tab.collectionId} />}
+          {t === 'changes' && isCol && <ChangeRequestsTab collectionId={tab.collectionId} />}
           {t === 'overview' && (
             <div className="overview">
               <div className="hint">
@@ -262,13 +266,27 @@ export function ExampleEditor({ tab }) {
             <input className="input" value={d.status || ''} onChange={(e) => update((x) => void (x.status = e.target.value))} />
           </label>
         </div>
-        <SubTabs value={ui.tab || 'body'} onChange={(v) => setTabUi(tab.id, { tab: v })} tabs={[{ id: 'body', label: 'Body' }, { id: 'headers', label: 'Headers', badge: d.headers?.length || null }]} />
+        <SubTabs
+          value={ui.tab || 'body'}
+          onChange={(v) => setTabUi(tab.id, { tab: v })}
+          tabs={[
+            { id: 'body', label: 'Response body' },
+            { id: 'headers', label: 'Response headers', badge: d.headers?.length || null },
+            ...(d.request
+              ? [
+                  { id: 'reqBody', label: 'Request body' },
+                  { id: 'reqHeaders', label: 'Request headers', badge: d.request.headers?.length || null },
+                  { id: 'reqParams', label: 'Request params', badge: d.request.params?.length || null },
+                ]
+              : []),
+          ]}
+        />
         <div className="example-body">
-          {(ui.tab || 'body') === 'body' ? (
-            <CodeEditor value={d.body} onChange={(v) => update((x) => void (x.body = v))} lang={d.previewLanguage === 'json' ? 'json' : d.previewLanguage === 'html' ? 'html' : d.previewLanguage === 'xml' ? 'xml' : 'text'} />
-          ) : (
-            <KeyValueEditor rows={d.headers || []} onChange={(rows) => update((x) => void (x.headers = rows))} noDescription />
-          )}
+          {(ui.tab || 'body') === 'body' && <CodeEditor value={d.body} onChange={(v) => update((x) => void (x.body = v))} lang={d.previewLanguage === 'json' ? 'json' : d.previewLanguage === 'html' ? 'html' : d.previewLanguage === 'xml' ? 'xml' : 'text'} />}
+          {ui.tab === 'headers' && <KeyValueEditor rows={d.headers || []} onChange={(rows) => update((x) => void (x.headers = rows))} noDescription />}
+          {ui.tab === 'reqBody' && d.request && <CodeEditor value={d.request.body || ''} onChange={(v) => update((x) => void (x.request.body = v))} lang={['json', 'xml', 'html'].includes(d.request.rawLang) ? d.request.rawLang : /^\s*[[{]/.test(d.request.body || '') ? 'json' : 'text'} />}
+          {ui.tab === 'reqHeaders' && d.request && <KeyValueEditor rows={d.request.headers || []} onChange={(rows) => update((x) => void (x.request.headers = rows))} noDescription />}
+          {ui.tab === 'reqParams' && d.request && <KeyValueEditor rows={d.request.params || []} onChange={(rows) => update((x) => void (x.request.params = rows))} noDescription />}
         </div>
       </div>
     </div>

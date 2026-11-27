@@ -230,7 +230,15 @@ A collection you may not see answers 404, like a workspace.
 
 ### Documents
 
-`kind` is `collections`, `environments` or `globals` (id `globals`).
+`kind` is `collections`, `environments`, `globals` (id `globals`) or `reviews` (change requests, see below).
+
+**Change requests** (`reviews`) belong to their target collection (`data.target`): you see one only if you may see
+that collection (otherwise it comes as an opaque `hidden` marker, like a collection). Anyone who can see the
+collection may create one and comment; only its author changes `title`, `description`, `proposed`, `base` and
+`source`; setting `status` to `merged` needs the Editor role on the collection, and closing or reopening needs it
+too unless you are the author; `target` never changes. Only the author or an admin of the collection deletes one.
+The server sets `author`, the author of each new comment, `merged.by` and `closed.by` from the account that pushes;
+other people's comments cannot be changed (except by editors).
 
 `GET /v1/workspaces/:wid/changes?since=<cursor>` (guest). Collections carry your `role` and their `mode`; the ones
 you may not see are opaque markers:
