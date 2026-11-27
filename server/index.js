@@ -14,7 +14,8 @@ import { runCollection } from './runner.js';
 import { mockHandler } from './mock.js';
 import { MonitorScheduler } from './monitors.js';
 import { attachWsRelay } from './ws-relay.js';
-import { importAny } from './convert/index.js';
+import { importAny, importOpenApi } from './convert/index.js';
+import { mergeSpecImport } from './convert/spec-merge.js';
 import { parseSpec, makeApiSpec } from './contract.js';
 import { exportPostmanCollection, exportPostmanEnvironment } from './convert/postman.js';
 import { fetchOAuth2Token, pkcePair } from './auth.js';
@@ -355,6 +356,12 @@ app.post('/api/ws/:wid/import', wrap(async (req, res) => {
     filename = url.split('/').pop();
   }
   const out = importAny(text || '', filename);
+  // a spec that's already in the workspace: ask whether to update that collection (merging) instead of adding a copy
+  const fromSpec = out.collections.length === 1 && out.collections[0].apiSpec?.title;
+  if (fromSpec && !req.body.asNew) {
+    const same = store.list(wid, 'collections').filter((c) => c.apiSpec?.title === fromSpec);
+    if (same.length) return res.json({ matches: same.map((c) => ({ id: c.id, name: c.name })), title: fromSpec, collections: [], environments: [], globals: 0 });
+  }
   for (const c of out.collections) store.put(wid, 'collections', c);
   for (const e of out.environments) store.put(wid, 'environments', e);
   if (out.globals) {
@@ -390,6 +397,26 @@ app.post('/api/spec/parse', wrap(async (req, res) => {
     throw Object.assign(e, { status: 400 });
   }
   res.json(makeApiSpec(doc, filename || ''));
+}));
+
+// re-import a newer version of a spec into the collection that came from it: returns the merged collection and what changed
+// (nothing is saved here; the app shows the summary and saves the collection like any other edit)
+app.post('/api/spec/merge', wrap(async (req, res) => {
+  let { text, filename, url, collection, removeMissing } = req.body || {};
+  if (!collection || collection.type !== 'collection') throw Object.assign(new Error('collection is required'), { status: 400 });
+  if (url) {
+    const r = await sendSimple(store, null, { method: 'GET', url, headers: [], body: null });
+    if (r.status >= 400) throw new Error(`Fetching ${url} failed with ${r.status}`);
+    text = r.body.toString('utf8');
+    filename = url.split('/').pop();
+  }
+  let doc;
+  try {
+    doc = parseSpec(String(text || ''));
+  } catch (e) {
+    throw Object.assign(e, { status: 400 });
+  }
+  res.json(mergeSpecImport(collection, importOpenApi(doc, filename || ''), { removeMissing: !!removeMissing }));
 }));
 
 const download = (res, name, data) => {

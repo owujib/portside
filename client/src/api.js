@@ -74,6 +74,7 @@ export const api = {
   deleteCookies: (wid, q = {}) => call('DELETE', `/api/ws/${wid}/cookies?` + new URLSearchParams(q)),
   import: (wid, payload) => call('POST', `/api/ws/${wid}/import`, payload),
   parseSpec: (payload) => call('POST', '/api/spec/parse', payload),
+  mergeSpec: (payload) => call('POST', '/api/spec/merge', payload),
   settings: () => call('GET', '/api/settings'),
   saveSettings: (s) => call('PUT', '/api/settings', s),
   pkce: (method) => call('GET', `/api/oauth2/pkce?method=${method || 'S256'}`),

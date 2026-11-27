@@ -28,7 +28,12 @@ before(async () => {
 after(async () => {
   for (const c of computers) c.store.close();
   await srv.close();
-  for (const d of [syncDir, ...dirs]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  // the app started by the last test can still hold its data folder for a moment on Windows: cleaning up temp files never fails the run
+  for (const d of [syncDir, ...dirs]) {
+    try {
+      fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    } catch {}
+  }
 });
 
 const api = async (method, p, { token, body } = {}) => {

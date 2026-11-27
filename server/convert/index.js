@@ -4,6 +4,7 @@ import { kv, newCollection, newFolder, newRequest, newEnvironment } from '../../
 import { syncParamsFromUrl, syncPathVars } from '../../shared/url.js';
 import { parseCurl, looksLikeCurl } from '../../shared/curl.js';
 import { makeApiSpec } from '../contract.js';
+import { stampFromSpec } from './spec-merge.js';
 import { isPostmanCollection, importPostmanCollection, isPostmanEnvironment, importPostmanEnvironment } from './postman.js';
 
 /** Returns { collections: [], environments: [], globals: null|[] } */
@@ -199,7 +200,7 @@ function responseHeaders(root, resp) {
   return out;
 }
 
-function importOpenApi(spec, filename = '') {
+export function importOpenApi(spec, filename = '') {
   const isV2 = !!spec.swagger;
   const c = newCollection({ name: spec.info?.title || 'API', description: spec.info?.description || '' });
   // kept so responses can be checked against the spec (contract tests)
@@ -228,7 +229,7 @@ function importOpenApi(spec, filename = '') {
     if (!tag) return c;
     if (!folders.has(tag)) {
       const tagDesc = (spec.tags || []).find((t) => t.name === tag)?.description || '';
-      const f = newFolder({ name: tag, description: tagDesc });
+      const f = newFolder({ name: tag, description: tagDesc, specTag: tag });
       folders.set(tag, f);
       c.items.push(f);
     }
@@ -243,6 +244,7 @@ function importOpenApi(spec, filename = '') {
       const params = [...common, ...(op.parameters || [])].map((p) => deref(spec, p));
       const url = '{{baseUrl}}' + path.replace(/\{([^}]+)\}/g, ':$1');
       const req = newRequest({ name: op.summary || op.operationId || `${method.toUpperCase()} ${path}`, method: method.toUpperCase(), description: op.description || '' });
+      req.specOp = `${method.toUpperCase()} ${path}`; // which operation it is, for re-imports
       const query = params.filter((p) => p.in === 'query');
       // with a key, query values come from the parameter examples of that name (to match a named response example)
       const queryString = (key) => {
@@ -328,6 +330,7 @@ function importOpenApi(spec, filename = '') {
           req.examples.push({
             id: crypto.randomUUID(),
             name: extra ? `${base}: ${extra}` : base,
+            specKey: `${key}|${v.key || ''}|${v.ct || ''}`, // which response it is, for re-imports
             code,
             status,
             headers: [...(v.ct ? [kv('Content-Type', v.ct)] : []), ...headers.map((h) => ({ ...h, id: crypto.randomUUID() }))],
@@ -345,7 +348,7 @@ function importOpenApi(spec, filename = '') {
       folderFor(op.tags?.[0]).items.push(req);
     }
   }
-  return c;
+  return stampFromSpec(c);
 }
 
 // ---------------- HAR ----------------

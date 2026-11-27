@@ -318,6 +318,22 @@ for docs and mock servers:
 - the request it answers: when a parameter or request body has an example with the same name as the response
   example (*sold* and *sold*), the saved example uses those inputs, and the mock server and Postman export keep them.
 
+**When the spec changes.** Import the new version the same way. If a collection already came from that spec
+(same title), Dispatch asks whether to **update it** or import a new copy; you can also use **Update from a
+newer version…** on the collection's *API spec* tab. Before anything is saved you see what will change:
+
+- new operations are added, in the folder of their tag;
+- a request's name, description, URL and parameters, headers and body take the spec's new version **only if you
+  haven't edited them since the import**; parts you edited keep your version and are listed as *kept*;
+- saved examples from the spec are updated, added or removed the same way; examples you edited or saved yourself
+  stay;
+- scripts, auth, settings and your own requests are never touched, and the collection keeps its name;
+- operations gone from the spec are listed, and only removed if you turn on *Remove them from the collection*.
+
+*Only replace the spec* leaves the requests as they are and only changes the spec that responses are checked
+against. Collections imported before this feature are matched by method and path; their requests are kept as
+they are, and from then on they update field by field.
+
 **Export:** right-click a collection › *Export* (Postman v2.1, so it opens in Postman too), an environment ›
 *Export*, or a whole workspace from **File › Workspaces and export** or Settings › Data. Secrets are left out
 unless you tick *Include secrets*.

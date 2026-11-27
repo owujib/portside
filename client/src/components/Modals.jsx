@@ -185,10 +185,14 @@ function ImportModal({ close }) {
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
 
+  const updateFromSpec = useStore((s) => s.updateFromSpec);
+  const [match, setMatch] = useState(null); // { payload, matches, title }: the spec is already in the workspace
+
   const run = async (payload) => {
     setBusy(true);
     try {
       const out = await importData(payload);
+      if (out.matches) return setMatch({ payload, matches: out.matches, title: out.title });
       const parts = [];
       if (out.collections.length) parts.push(`${out.collections.length} collection(s): ${out.collections.map((c) => c.name).join(', ')}`);
       if (out.environments.length) parts.push(`${out.environments.length} environment(s)`);
@@ -204,6 +208,33 @@ function ImportModal({ close }) {
   const readFiles = async (files) => {
     for (const f of files) await run({ text: await f.text(), filename: f.name });
   };
+  if (match) {
+    const one = match.matches.length === 1;
+    return (
+      <Modal title="Import" onClose={close} width={560}>
+        <p>
+          {one ? (
+            <>
+              You already have <b>{match.matches[0].name}</b>, imported from an earlier version of this spec.
+            </>
+          ) : (
+            <>You already have {match.matches.length} collections imported from an earlier version of this spec.</>
+          )}{' '}
+          Update it from this version? New and changed operations come in, and your edits, scripts and saved examples stay. You'll see what changes before anything is saved.
+        </p>
+        <div className="row end" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn" disabled={busy} onClick={() => (setMatch(null), run({ ...match.payload, asNew: true }))}>
+            Import as a new collection
+          </button>
+          {match.matches.map((m) => (
+            <button key={m.id} className="btn btn-primary" onClick={() => (close(), updateFromSpec(m.id, match.payload))}>
+              Update {one ? 'it' : m.name}
+            </button>
+          ))}
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal title="Import" onClose={close} width={640}>
       <p className="hint">Postman collections (v2.0/v2.1) &amp; environments &amp; globals &amp; data dumps, OpenAPI 3.x, Swagger 2.0 (JSON or YAML), Insomnia v4, HAR, cURL, or a Dispatch workspace backup.</p>

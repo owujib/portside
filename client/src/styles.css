@@ -1105,3 +1105,9 @@ input.plain:focus { background: var(--bg-input); box-shadow: inset 0 0 0 1px var
 .access-roles { margin-top: 8px; }
 .access-empty { max-width: 520px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: var(--content-color-secondary); font-size: 12px; padding: 8px 0; }
 .sync-not-sent { margin-top: 6px; color: var(--content-color-warning); }
+.api-spec .spec-merge { border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.api-spec .merge-group { display: flex; flex-direction: column; gap: 4px; }
+.api-spec .merge-head { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.api-spec .merge-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.api-spec .merge-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px; }
+.api-spec .merge-list code { font-size: 11px; }

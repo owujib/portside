@@ -20,6 +20,15 @@
   on any collection (file, paste or link).
 - Command line: `--spec <file>` checks any collection against a spec, `--no-contract` turns the checks off.
 
+### Update a collection from a newer spec
+- Re-importing an OpenAPI / Swagger spec updates the collection that came from it instead of making a copy: the
+  Import dialog offers it when the spec's title matches, and the API spec tab has **Update from a newer version…**.
+- A three-way merge: what you haven't edited since the import takes the spec's new version (name, description,
+  URL and parameters, headers, body, saved examples); what you edited stays. Scripts, auth, settings and your own
+  examples and requests are never touched. New operations go in the folder of their tag.
+- A preview lists what will be added, updated, kept and is gone from the spec before anything is saved; removing
+  operations that left the spec is opt-in.
+
 ### OpenAPI / Swagger import
 - Every response becomes a saved example: one per named example and content type, with the status text, declared
   response headers and `Content-Type`; `4XX`-style ranges and `default` responses get a real status code.

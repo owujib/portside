@@ -65,6 +65,8 @@ export function normalizeRequest(r) {
     settings: { ...defaultSettings(), ...(r.settings || {}) },
     disabledAutoHeaders: r.disabledAutoHeaders ?? [], // lower-case names of auto headers turned off
     examples: r.examples ?? [],
+    // set by an OpenAPI import, so a re-import of the spec can merge instead of duplicating
+    ...(r.specOp ? { specOp: r.specOp, specBase: r.specBase } : {}),
   };
 }
 

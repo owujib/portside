@@ -873,6 +873,14 @@ export const useStore = create((set, get) => ({
     for (const c of st.collections) get().syncTab('collection', c.id, collectionDraft(c));
   },
 
+  // a newer version of a collection's spec, to merge in: the collection's API spec tab picks it up and shows what will change
+  pendingSpecUpdate: null,
+  updateFromSpec(collectionId, payload) {
+    set({ pendingSpecUpdate: { collectionId, payload } });
+    const id = get().openItem(collectionId, collectionId);
+    if (id) get().setTabUi(id, { tab: 'spec' });
+  },
+
   async importData(payload) {
     const out = await api.import(get().wid, payload);
     const st = await api.state(get().wid);
