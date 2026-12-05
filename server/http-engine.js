@@ -46,7 +46,9 @@ function decompress(buf, encoding) {
 /**
  * opts: {
  *   method, url, headers: [[k,v]], body: Buffer|null,
- *   followRedirects, maxRedirects, verifySSL, timeout, maxSize,
+ *   followRedirects, maxRedirects, followOriginalMethod, followAuthHeader, removeRefererOnRedirect,
+ *   encodeUrl (false = send the path exactly as typed), disabledTlsProtocols: ['TLSv1', ...], ciphers,
+ *   verifySSL, timeout, maxSize,
  *   proxy: {enabled,url,bypass,auth}, tls: {ca, cert, key, pfx, passphrase} | fn(host) -> tls,
  *   jar (tough-cookie), signal
  * }
@@ -58,6 +60,10 @@ export async function sendHttp(opts) {
   const start = now();
   for (;;) {
     const u = toUrl(url);
+    // "Encode URL automatically" off: keep the path and query byte-for-byte as typed (first hop only)
+    const rawPath = opts.encodeUrl === false && hops === 0 ? rawPathOf(url) : null;
+    if (rawPath && /[\s\u0000-\u001f\u007f]/.test(rawPath))
+      throw Object.assign(new Error('The URL contains spaces or control characters, which cannot be sent unencoded. Turn on "Encode URL automatically" in the request Settings or encode them (e.g. %20).'), { code: 'ERR_UNESCAPED_CHARACTERS' });
     let hdrs = headers.map(([k, v]) => [k, v]);
     if (opts.jar) {
       const cookie = await opts.jar.getCookieString(u.href).catch(() => '');
@@ -67,7 +73,7 @@ export async function sendHttp(opts) {
         else hdrs.push(['Cookie', cookie]);
       }
     }
-    const res = await sendOnce({ ...opts, method, url: u, headers: hdrs, body });
+    const res = await sendOnce({ ...opts, method, url: u, rawPath, headers: hdrs, body });
     if (opts.jar) {
       const sc = res.headers.filter(([k]) => k.toLowerCase() === 'set-cookie').map(([, v]) => v);
       for (const c of sc) await opts.jar.setCookie(c, u.href, { ignoreError: true }).catch(() => {});
@@ -77,12 +83,15 @@ export async function sendHttp(opts) {
       hops++;
       const next = new URL(loc, u).href;
       redirects.push({ status: res.status, from: u.href, to: next });
-      if (res.status === 303 || ((res.status === 301 || res.status === 302) && method !== 'GET' && method !== 'HEAD')) {
+      const keepMethod = opts.followOriginalMethod && res.status !== 303;
+      if (!keepMethod && (res.status === 303 || ((res.status === 301 || res.status === 302) && method !== 'GET' && method !== 'HEAD'))) {
         method = method === 'HEAD' ? 'HEAD' : 'GET';
         body = null;
         headers = headers.filter(([k]) => !/^(content-type|content-length)$/i.test(k));
       }
-      if (new URL(next).host !== u.host && opts.stripAuthOnRedirect) headers = headers.filter(([k]) => k.toLowerCase() !== 'authorization');
+      if (new URL(next).host !== u.host && !opts.followAuthHeader) headers = headers.filter(([k]) => k.toLowerCase() !== 'authorization');
+      headers = headers.filter(([k]) => k.toLowerCase() !== 'referer');
+      if (!opts.removeRefererOnRedirect) headers.push(['Referer', u.href]);
       url = next;
       continue;
     }
@@ -93,12 +102,29 @@ export async function sendHttp(opts) {
   }
 }
 
-function sendOnce({ method, url, headers, body, verifySSL, timeout, proxy, tls, maxSize, signal }) {
+/** The path+query of a URL string exactly as written (no normalisation or percent-encoding). */
+export function rawPathOf(raw) {
+  const s = String(raw).trim();
+  const m = s.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]*([^#]*)/) || s.match(/^[^/?#]*([^#]*)/);
+  const p = m?.[1] || '/';
+  return p.startsWith('/') ? p : '/' + p;
+}
+
+const TLS_ORDER = ['TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3'];
+/** Turns a list of disabled protocols into Node's minVersion/maxVersion (the enabled range). */
+export function tlsRange(disabled = []) {
+  const on = TLS_ORDER.filter((p) => !disabled.includes(p));
+  if (!on.length) throw new Error('All TLS protocol versions are disabled in the request settings');
+  return { minVersion: on[0], maxVersion: on[on.length - 1] };
+}
+
+function sendOnce({ method, url, rawPath, headers, body, verifySSL, timeout, proxy, tls, maxSize, signal, disabledTlsProtocols, ciphers, agent: connAgent }) {
   return new Promise((resolve, reject) => {
     const isHttps = url.protocol === 'https:';
     const lib = isHttps ? https : http;
     const t = { start: now() };
-    let agent = false;
+    // connAgent: a caller-supplied keep-alive agent (NTLM binds its handshake to one connection)
+    let agent = connAgent || false;
     if (proxy?.enabled && proxy.url && !bypassProxy(url.hostname, proxy.bypass)) {
       const pu = new URL(proxy.url.includes('://') ? proxy.url : 'http://' + proxy.url);
       if (proxy.auth?.username) {
@@ -124,11 +150,13 @@ function sendOnce({ method, url, headers, body, verifySSL, timeout, proxy, tls, 
         protocol: url.protocol,
         hostname: url.hostname.replace(/^\[|\]$/g, ''),
         port: url.port || undefined,
-        path: url.pathname + url.search,
+        path: rawPath || url.pathname + url.search,
         headers: finalHeaders,
         agent,
         rejectUnauthorized: verifySSL !== false,
         servername: url.hostname,
+        ...(isHttps && disabledTlsProtocols?.length ? tlsRange(disabledTlsProtocols) : {}),
+        ...(isHttps && ciphers ? { ciphers } : {}),
         ...tlsOpts,
       },
       (res) => {

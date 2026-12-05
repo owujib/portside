@@ -17,7 +17,7 @@ test('cURL: headers, JSON body, basic auth, method inference', () => {
   assert.deepEqual(r.params.map((p) => [p.key, p.value]), [['limit', '5']]);
   assert.equal(r.body.mode, 'raw');
   assert.equal(r.body.rawLang, 'json');
-  assert.equal(JSON.parse(r.body.raw).name, 'x');
+  assert.equal(r.body.raw, '{"name":"x"}', 'body kept exactly as given');
   assert.deepEqual({ ...r.auth }, { type: 'basic', username: 'bob', password: 'pw' });
   assert.equal(r.headers.find((h) => h.key === 'X-Api-Key').value, 'abc');
 });
@@ -212,4 +212,75 @@ test('jsonPath: keys, wildcards, recursive descent, slices, filters', async () =
   assert.deepEqual(jsonPath(d, "$.store.book[?(@.t == 'B')].p"), [12]);
   assert.deepEqual(jsonPath(d, "$.store['bike'].p"), [19]);
   assert.throws(() => jsonPath(d, '$.store.book[0'));
+});
+
+test('validateRequest: URL, unresolved variables, header names and JSON body', async () => {
+  const { validateRequest } = await import('../shared/validate.js');
+  const defined = (n) => n === 'baseUrl';
+  const msgs = (r) => validateRequest(r, defined).map((x) => `${x.level}:${x.field}`);
+  assert.deepEqual(msgs({ url: '' }), ['error:url']);
+  assert.deepEqual(msgs({ url: '{{baseUrl}}/users' }), []);
+  assert.deepEqual(msgs({ url: '{{nope}}/users' }), ['warning:url']);
+  assert.deepEqual(msgs({ url: 'ftp://x.com' }), ['error:url']);
+  assert.deepEqual(msgs({ url: 'http://' }), ['error:url']);
+  assert.deepEqual(msgs({ url: 'example.com/a', headers: [{ key: 'Bad Header', value: 'x' }, { key: 'X-{{baseUrl}}', value: '1' }, { key: 'Off Key', value: '', enabled: false }] }), ['error:headers']);
+  assert.deepEqual(msgs({ url: 'example.com', body: { mode: 'raw', rawLang: 'json', raw: '{"a": {{id}} }' } }), ['warning:url']);
+  assert.deepEqual(msgs({ url: 'example.com', body: { mode: 'raw', rawLang: 'json', raw: '{"a": 1, // note\n "b": "x" }' } }), []);
+  assert.deepEqual(msgs({ url: 'example.com', body: { mode: 'raw', rawLang: 'json', raw: '{"a": 1,, }' } }), ['warning:body']);
+});
+
+test('variables: scripts change current values only; persist/reset; export uses initial values', async () => {
+  const { initialOf, isModified, persistValues, resetValues, snapshotValues, persistChanged } = await import('../shared/variables.js');
+  const { exportPostmanEnvironment } = await import('../server/convert/postman.js');
+  const env = [{ id: 'a', key: 'host', value: 'prod', enabled: true }, { id: 'b', key: 'keep', value: 'k', enabled: true }];
+  const snap = snapshotValues(env);
+  const scopes = createScopes({ environment: env });
+  scopes.environment.set('host', 'staging');
+  scopes.environment.set('fresh', 'new');
+  assert.equal(env[0].value, 'staging');
+  assert.equal(env[0].initial, 'prod', 'initial value pinned before the change');
+  assert.ok(isModified(env[0]));
+  assert.ok(!isModified(env[1]), 'legacy row without initial is unmodified');
+  assert.equal(initialOf(env[1]), 'k');
+  assert.equal(env[2].initial, '', 'variables created by scripts have an empty initial value');
+  assert.equal(scopes.resolve('{{host}}'), 'staging', 'requests use the current value');
+  const out = exportPostmanEnvironment({ id: 'e', name: 'E', values: env });
+  assert.deepEqual(out.values.map((v) => v.value), ['prod', 'k', '']);
+  // automatic persist only touches what changed
+  const copy = structuredClone(env);
+  copy[1].value = 'edited-by-user';
+  snap.set('keep', 'edited-by-user');
+  persistChanged(copy, snap);
+  assert.equal(copy[0].initial, 'staging');
+  assert.equal(copy[1].initial, undefined);
+  assert.equal(copy[2].initial, 'new');
+  resetValues(env);
+  assert.equal(env[0].value, 'prod');
+  env[0].value = 'x';
+  persistValues(env, new Set(['a']));
+  assert.equal(env[0].initial, 'x');
+});
+
+test('guard: a team server on the network accepts its own page but not other sites', async () => {
+  const { createGuard } = await import('../server/guard.js');
+  const g = createGuard({ loopbackOnly: false });
+  const run = (headers) => {
+    let status = 200;
+    g.api({ headers }, { status: (s) => ((status = s), { json() {} }) }, () => {});
+    return status;
+  };
+  assert.equal(run({ host: '10.0.0.5:4000' }), 200);
+  assert.equal(run({ host: '10.0.0.5:4000', origin: 'http://10.0.0.5:4000' }), 200, 'same-origin POST from the app page');
+  assert.equal(run({ host: 'portside.corp.example', origin: 'https://portside.corp.example' }), 200, 'behind a TLS reverse proxy');
+  assert.equal(run({ host: '10.0.0.5:4000', origin: 'http://evil.example' }), 403);
+  // the default (desktop / loopback) mode is unchanged
+  const local = createGuard({ loopbackOnly: true });
+  const runLocal = (headers) => {
+    let status = 200;
+    local.api({ headers }, { status: (s) => ((status = s), { json() {} }) }, () => {});
+    return status;
+  };
+  assert.equal(runLocal({ host: 'evil.example', origin: 'http://evil.example' }), 421, 'DNS rebinding still refused');
+  assert.equal(runLocal({ host: '127.0.0.1:4000', origin: 'http://evil.example' }), 403);
+  assert.equal(runLocal({ host: '127.0.0.1:4000', origin: 'http://127.0.0.1:4000' }), 200);
 });

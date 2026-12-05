@@ -1,0 +1,530 @@
+{
+  "info": {
+    "name": "Portside Pro Course",
+    "description": "Companion collection of docs/PRO-COURSE.md. Every request goes to Portside's built-in `/echo` endpoint, which answers with exactly what it received, so you can see what Portside sends and everything works offline.\n\nUse it with the **Pro Course (local)** environment (`examples/pro-course.postman_environment.json`) and, for lesson 6, the data file `examples/pro-course-data.csv`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "courseName",
+      "value": "Portside Pro Course"
+    },
+    {
+      "key": "name",
+      "value": "Ada Lovelace"
+    },
+    {
+      "key": "email",
+      "value": "ada@example.com"
+    },
+    {
+      "key": "expectedStatus",
+      "value": "201"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "attempt",
+      "value": "0"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Collection pre-request script: runs before EVERY request in the collection.",
+          "// A request id on every call makes server logs easy to search.",
+          "pm.request.headers.upsert({ key: 'X-Request-Id', value: pm.variables.replaceIn('{{$guid}}') });"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Collection test: runs after EVERY request. A guard that no endpoint is slow.",
+          "pm.test('responds in under 2 s', () => pm.expect(pm.response.responseTime).to.be.below(2000));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Basics",
+      "description": "Lesson 2: sending requests and reading what came back.",
+      "item": [
+        {
+          "name": "Get users (query params)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/echo/users?page=2&sort=name",
+            "description": "Query parameters in the URL show up in the Params tab, and the reverse."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const echo = pm.response.json();",
+                  "pm.test('the server received our query', () => {",
+                  "  pm.expect(echo.query).to.eql({ page: '2', sort: 'name' });",
+                  "});",
+                  "pm.test('the collection script added a request id', () => {",
+                  "  pm.expect(echo.headers['x-request-id']).to.match(/^[0-9a-f-]{36}$/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create user (JSON body)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/echo/users",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Grace Hopper\",\n  \"role\": \"admiral\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const echo = pm.response.json();",
+                  "pm.test('JSON body arrived intact', () => pm.expect(echo.body).to.eql({ name: 'Grace Hopper', role: 'admiral' }));",
+                  "pm.test('content type was sent', () => pm.expect(echo.headers['content-type']).to.include('application/json'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Variables",
+      "description": "Lesson 3: environments, collection variables, dynamic variables and their precedence.",
+      "item": [
+        {
+          "name": "Dynamic variables",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/echo/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{$guid}}\",\n  \"createdAt\": \"{{$isoTimestamp}}\",\n  \"quantity\": {{$randomInt}},\n  \"customer\": \"{{$randomEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const order = pm.response.json().body;",
+                  "pm.test('a fresh UUID every send', () => pm.expect(order.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/));",
+                  "pm.test('an ISO timestamp', () => pm.expect(new Date(order.createdAt).toISOString()).to.eql(order.createdAt));",
+                  "pm.test('a number, not a string', () => pm.expect(order.quantity).to.be.a('number'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Where values come from",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/echo/precedence?env={{envName}}&course={{courseName}}&user={{username}}",
+            "description": "`envName` and `username` come from the environment, `courseName` from the collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const q = pm.response.json().query;",
+                  "pm.test('environment value', () => pm.expect(q.env).to.eql(pm.environment.get('envName')));",
+                  "pm.test('collection value', () => pm.expect(q.course).to.eql(pm.collectionVariables.get('courseName')));",
+                  "pm.test('pm.variables resolves through every scope', () => pm.expect(pm.variables.get('username')).to.eql(q.user));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Auth and chaining",
+      "description": "Lesson 4 and 5: log in once, reuse the token everywhere, sign requests.",
+      "item": [
+        {
+          "name": "Log in",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/echo/login?set_cookie=session=s3cr3t",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "The echo server cannot issue real tokens, so the test derives one and stores it in a collection variable, exactly as you would with `pm.response.json().access_token`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('logged in', () => pm.response.to.have.status(200));",
+                  "const { username } = pm.response.json().body;",
+                  "// real API: const token = pm.response.json().access_token;",
+                  "const token = 'tok_' + CryptoJS.SHA256(username).toString().slice(0, 24);",
+                  "pm.collectionVariables.set('token', token);",
+                  "console.log('stored token for', username);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Who am I (inherits Bearer)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/echo/me",
+            "description": "No auth here: it inherits Bearer {{token}} from the folder."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const h = pm.response.json().headers;",
+                  "pm.test('sent the token from the previous request', () => pm.expect(h.authorization).to.eql('Bearer ' + pm.collectionVariables.get('token')));",
+                  "pm.test('the login cookie came along', () => pm.expect(pm.response.json().cookies.session).to.eql('s3cr3t'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Signed webhook (HMAC)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Timestamp",
+                "value": "{{timestamp}}"
+              },
+              {
+                "key": "X-Signature",
+                "value": "{{signature}}"
+              }
+            ],
+            "url": "{{baseUrl}}/echo/webhooks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event\": \"payment.succeeded\",\n  \"amount\": 4200\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sign \"<timestamp>.<body>\" with the shared secret, as many webhook providers do.",
+                  "const timestamp = Math.floor(Date.now() / 1000).toString();",
+                  "const signature = CryptoJS.HmacSHA256(timestamp + '.' + pm.request.body.raw, pm.environment.get('webhookSecret')).toString(CryptoJS.enc.Hex);",
+                  "pm.variables.set('timestamp', timestamp);",
+                  "pm.variables.set('signature', signature);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const echo = pm.response.json();",
+                  "const expected = CryptoJS.HmacSHA256(echo.headers['x-timestamp'] + '.' + JSON.stringify(echo.body, null, 2), pm.environment.get('webhookSecret')).toString(CryptoJS.enc.Hex);",
+                  "pm.test('signature matches what the receiver computes', () => pm.expect(echo.headers['x-signature']).to.eql(expected));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{token}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "04 Testing",
+      "description": "Lesson 6: schema checks, data-driven runs, error cases, flow control.",
+      "item": [
+        {
+          "name": "Contract (JSON schema)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/echo/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"SKU-001\",\n  \"price\": 19.99,\n  \"tags\": [\n    \"new\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const schema = {",
+                  "  type: 'object',",
+                  "  required: ['method', 'body'],",
+                  "  properties: {",
+                  "    method: { const: 'POST' },",
+                  "    body: {",
+                  "      type: 'object',",
+                  "      required: ['sku', 'price'],",
+                  "      properties: { sku: { type: 'string', pattern: '^SKU-' }, price: { type: 'number', minimum: 0 }, tags: { type: 'array', items: { type: 'string' } } },",
+                  "    },",
+                  "  },",
+                  "};",
+                  "pm.test('matches the contract', () => pm.response.to.have.jsonSchema(schema));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Data-driven signup",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/echo/signup?status={{expectedStatus}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{name}}\",\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Run the folder with examples/pro-course-data.csv: one iteration per row. Without a data file it uses the collection variables."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = Number(pm.iterationData.get('expectedStatus') || pm.collectionVariables.get('expectedStatus'));",
+                  "pm.test('status ' + expected + ' for ' + pm.variables.get('email'), () => pm.response.to.have.status(expected));",
+                  "pm.test('sent this row', () => pm.expect(pm.response.json().body.email).to.eql(pm.variables.get('email')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Server error is reported",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/echo/unstable?status=503"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('5xx is an outage, not a client mistake', () => pm.expect(pm.response.code).to.be.oneOf([500, 502, 503, 504]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Poll until ready",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/echo/jobs/42?attempt={{attempt}}"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempt = Number(pm.collectionVariables.get('attempt') || 0) + 1;",
+                  "pm.collectionVariables.set('attempt', attempt);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempt = Number(pm.collectionVariables.get('attempt'));",
+                  "// A real job API would say \"running\" or \"done\"; here the third attempt counts as done.",
+                  "if (attempt < 3) {",
+                  "  pm.execution.setNextRequest('Poll until ready'); // run this request again (runner only)",
+                  "} else {",
+                  "  pm.collectionVariables.set('attempt', 0);",
+                  "  pm.test('job finished after ' + attempt + ' attempts', () => pm.expect(attempt).to.eql(3));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Config via pm.sendRequest",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/echo/reports?region={{region}}"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Fetch something you need first, without a separate request in the collection.",
+                  "const res = await pm.sendRequest({ url: pm.environment.get('baseUrl') + '/echo/config?region=eu-west', method: 'GET' });",
+                  "pm.variables.set('region', res.json().query.region);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('used the value fetched before sending', () => pm.expect(pm.response.json().query.region).to.eql('eu-west'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 Debugging",
+      "description": "Lesson 8: console output and a visualizer.",
+      "item": [
+        {
+          "name": "Visualize as a table",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/echo/report?alpha=1&beta=2&gamma=3"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rows = Object.entries(pm.response.json().query).map(([key, value]) => ({ key, value }));",
+                  "console.log('rows', rows);",
+                  "pm.visualizer.set('<table><tr><th>Key</th><th>Value</th></tr>{{#each rows}}<tr><td>{{key}}</td><td>{{value}}</td></tr>{{/each}}</table>', { rows });",
+                  "pm.test('three rows', () => pm.expect(rows).to.have.length(3));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

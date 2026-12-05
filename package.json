@@ -1,11 +1,11 @@
 {
-  "name": "dispatch",
-  "version": "0.2.0",
-  "description": "Self-hosted API client (Postman alternative) - local only, no cloud",
+  "name": "portside",
+  "version": "2.3.0",
+  "description": "Self-hosted API client (Postman alternative) - local first, optional self-hosted sync",
   "private": true,
   "type": "module",
   "bin": {
-    "dispatch": "bin/cli.js"
+    "portside": "bin/cli.js"
   },
   "scripts": {
     "launch": "node scripts/launch.js",
@@ -14,7 +14,13 @@
     "build": "vite build --config client/vite.config.js",
     "start": "node server/index.js",
     "cli": "node bin/cli.js",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "docs:screenshots": "node scripts/docs-screenshots.mjs",
+    "docs:site": "node scripts/build-docs-site.mjs",
+    "docs:video": "node scripts/course-video.mjs",
+    "docs:video2": "node scripts/whats-new-video.mjs",
+    "site": "node scripts/serve-site.mjs",
+    "package": "node scripts/package-release.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",
@@ -56,8 +62,8 @@
     "zustand": "^5.1.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
-  "license": "UNLICENSED",
-  "author": "Dispatch"
+  "license": "MIT",
+  "author": "Portside"
 }

@@ -1,7 +1,11 @@
+import { copyAsCurl } from '../copyRequest.js';
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../store.js';
+import { findItem, connBadge } from '@shared/model.js';
 import { downloadUrl } from '../api.js';
 import { Icon, IconButton, MethodBadge, InlineEdit, useMenu, Empty, statusClass, fmtMs } from './ui.jsx';
+import { decodeBody } from './ResponsePane.jsx';
+import { useCollectionRole, useCollectionAccess, canRole, roleLabel, openAccess } from './CollectionAccess.jsx';
 
 const RAIL = [
   ['collections', 'box', 'Collections'],
@@ -61,6 +65,9 @@ function SidebarTop() {
             { label: 'HTTP', onClick: () => s.newRequestTab('request'), hint: 'Ctrl+T' },
             { label: 'GraphQL', onClick: () => s.newRequestTab('request', { name: 'GraphQL Request', method: 'POST', body: { mode: 'graphql', graphql: { query: 'query {\n  \n}', variables: '{}' } } }) },
             { label: 'WebSocket', onClick: () => s.newRequestTab('ws') },
+            { label: 'Socket.IO', onClick: () => s.newRequestTab('ws', { protocol: 'socketio' }) },
+            { label: 'MQTT', onClick: () => s.newRequestTab('ws', { protocol: 'mqtt' }) },
+            { label: 'gRPC', onClick: () => s.newRequestTab('ws', { protocol: 'grpc' }) },
             { divider: true },
             { label: 'Collection', onClick: () => s.createCollection('New Collection').then((c) => s.openItem(c.id, c.id)) },
             { label: 'Environment', onClick: () => s.createEnvironment('New Environment') },
@@ -159,46 +166,63 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
   const isContainer = node.type === 'collection' || node.type === 'folder';
   const expanded = query ? true : !!expandedMap[node.id];
   const hasChildren = isContainer ? node.items.length > 0 : (node.examples || []).length > 0;
+  // your role on this collection when the workspace is synced (viewer, tester, editor, admin); null = no limits
+  const role = useCollectionRole(col.id);
+  const linked = useStore((st) => !!st.sync?.link);
+  const may = (action) => canRole(role, action);
 
   const menuItems = () => {
     const c = col.id;
+    let items;
     if (node.type === 'collection')
-      return [
-        { label: 'Add request', onClick: () => s.addItem(c, c, 'request') },
-        { label: 'Add WebSocket request', onClick: () => s.addItem(c, c, 'ws') },
-        { label: 'Add folder', onClick: () => s.addItem(c, c, 'folder').then((f) => setRenaming(f.id)) },
+      items = [
+        { label: 'Add request', need: 'edit', onClick: () => s.addItem(c, c, 'request') },
+        { label: 'Add WebSocket request', need: 'edit', onClick: () => s.addItem(c, c, 'ws') },
+        { label: 'Add folder', need: 'edit', onClick: () => s.addItem(c, c, 'folder').then((f) => setRenaming(f.id)) },
         { divider: true },
-        { label: 'Run collection', onClick: () => s.openRunner(c) },
-        { label: 'Create mock server', onClick: () => s.createMock(c, `${node.name} mock`) },
-        { label: 'Create monitor', onClick: () => s.createMonitor(c, `${node.name} monitor`) },
+        { label: 'Run collection', need: 'send', onClick: () => s.openRunner(c) },
+        { label: 'Create mock server', need: 'edit', onClick: () => s.createMock(c, `${node.name} mock`) },
+        { label: 'Create monitor', need: 'send', onClick: () => s.createMonitor(c, `${node.name} monitor`) },
         { divider: true },
         { label: 'Edit', onClick: () => s.openItem(c, c) },
-        { label: 'Rename', onClick: () => setRenaming(node.id), hint: 'F2' },
-        { label: 'Duplicate', onClick: () => s.duplicateCollection(c), hint: 'Ctrl+D' },
-        { label: 'Export (Postman v2.1)', onClick: () => s.exportCollection(c) },
+        linked && { label: role === 'admin' || !role ? 'Manage access…' : 'Who has access…', onClick: () => openAccess(c) },
+        { label: 'Rename', need: 'edit', onClick: () => setRenaming(node.id), hint: 'F2' },
+        { label: 'Duplicate', need: 'edit', onClick: () => s.duplicateCollection(c), hint: 'Ctrl+D' },
+        { label: 'Fork…', onClick: () => s.openModal({ type: 'fork', collectionId: c }) },
+        node.forkOf && { label: 'Propose changes…', onClick: () => s.openCollectionTab(c, 'changes') },
+        { label: 'Export (Postman v2.1)', need: 'edit', onClick: () => s.exportCollection(c) },
+        { label: 'Export as OpenAPI 3.0', need: 'edit', onClick: () => s.exportOpenApi(c) },
         { divider: true },
-        { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete collection', message: `Delete "${node.name}" and all of its requests? This cannot be undone.`, danger: true, onConfirm: () => s.deleteCollection(c) }) },
+        { label: 'Delete', need: 'delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete collection', message: `Delete "${node.name}" and all of its requests? This cannot be undone.`, danger: true, onConfirm: () => s.deleteCollection(c) }) },
       ];
-    if (node.type === 'folder')
-      return [
-        { label: 'Add request', onClick: () => s.addItem(c, node.id, 'request') },
-        { label: 'Add WebSocket request', onClick: () => s.addItem(c, node.id, 'ws') },
-        { label: 'Add folder', onClick: () => s.addItem(c, node.id, 'folder').then((f) => setRenaming(f.id)) },
+    else if (node.type === 'folder')
+      items = [
+        { label: 'Add request', need: 'edit', onClick: () => s.addItem(c, node.id, 'request') },
+        { label: 'Add WebSocket request', need: 'edit', onClick: () => s.addItem(c, node.id, 'ws') },
+        { label: 'Add folder', need: 'edit', onClick: () => s.addItem(c, node.id, 'folder').then((f) => setRenaming(f.id)) },
         { divider: true },
-        { label: 'Run folder', onClick: () => s.openRunner(c, node.id) },
+        { label: 'Run folder', need: 'send', onClick: () => s.openRunner(c, node.id) },
         { label: 'Edit', onClick: () => s.openItem(c, node.id) },
-        { label: 'Rename', onClick: () => setRenaming(node.id), hint: 'F2' },
-        { label: 'Duplicate', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
+        { label: 'Rename', need: 'edit', onClick: () => setRenaming(node.id), hint: 'F2' },
+        { label: 'Duplicate', need: 'edit', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
+        { label: 'Move…', need: 'edit', onClick: () => s.openModal({ type: 'move', collectionId: c, itemId: node.id }) },
         { divider: true },
-        { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete folder', message: `Delete folder "${node.name}" and everything in it?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
+        { label: 'Delete', need: 'edit', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete folder', message: `Delete folder "${node.name}" and everything in it?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
       ];
-    return [
-      { label: 'Open in tab', onClick: () => s.openItem(c, node.id) },
-      { label: 'Rename', onClick: () => setRenaming(node.id), hint: 'F2' },
-      { label: 'Duplicate', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
-      { divider: true },
-      { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete request', message: `Delete "${node.name}"?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
-    ];
+    else
+      items = [
+        { label: 'Open in tab', onClick: () => s.openItem(c, node.id) },
+        ...(node.type === 'request' ? [{ label: 'Copy as cURL', need: 'send', onClick: () => copyAsCurl(node, c) }] : []),
+        { label: 'Rename', need: 'edit', onClick: () => setRenaming(node.id), hint: 'F2' },
+        { label: 'Duplicate', need: 'edit', onClick: () => s.duplicateItem(c, node.id), hint: 'Ctrl+D' },
+        { label: 'Move…', need: 'edit', onClick: () => s.openModal({ type: 'move', collectionId: c, itemId: node.id }) },
+        { divider: true },
+        { label: 'Delete', need: 'edit', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete request', message: `Delete "${node.name}"?`, danger: true, onConfirm: () => s.deleteItem(c, node.id) }) },
+      ];
+    // only what your role allows, without stray separators
+    return items
+      .filter((it) => it && (!it.need || may(it.need)))
+      .filter((it, i, a) => !it.divider || (i > 0 && i < a.length - 1 && !a[i - 1].divider));
   };
 
   const onDragStart = (e) => {
@@ -209,6 +233,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
   };
   const onDragOver = (e) => {
     if (!drag || drag.itemId === node.id) return;
+    if (drag.type !== 'collection' && !may('edit')) return; // cannot drop into a collection you may not change
     if (drag.type === 'collection' && node.type !== 'collection') return;
     e.preventDefault();
     e.stopPropagation();
@@ -265,21 +290,22 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
       },
       Enter: () => s.openItem(col.id, node.id),
       ' ': () => (isContainer ? s.toggleExpanded(node.id) : s.openItem(col.id, node.id)),
-      F2: () => setRenaming(node.id),
-      Delete: confirmDelete,
+      F2: () => may('edit') && setRenaming(node.id),
+      Delete: () => may(node.type === 'collection' ? 'delete' : 'edit') && confirmDelete(),
     }[e.key];
     if (handled && !mod) {
       e.preventDefault();
       handled();
-    } else if (mod && e.key.toLowerCase() === 'd') {
+    } else if (mod && e.key.toLowerCase() === 'd' && may('edit')) {
       e.preventDefault();
       node.type === 'collection' ? s.duplicateCollection(col.id) : s.duplicateItem(col.id, node.id);
     }
   };
 
+  // like Postman: a collection or folder opens its overview tab and expands/collapses; the chevron only toggles
   const onClick = () => {
     if (isContainer) s.toggleExpanded(node.id);
-    else s.openItem(col.id, node.id);
+    s.openItem(col.id, node.id);
   };
 
   return (
@@ -287,14 +313,13 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
       <div
         className={`tree-row ${activeRef === node.id ? 'active' : ''} ${dropPos ? 'drop-' + dropPos : ''}`}
         style={{ paddingLeft: 6 + depth * 14 }}
-        draggable={renaming !== node.id}
+        draggable={renaming !== node.id && may('edit')}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDragLeave={() => setDropPos(null)}
         onDrop={onDrop}
         onDragEnd={() => (setDrag(null), setDropPos(null))}
         onClick={onClick}
-        onDoubleClick={() => isContainer && s.openItem(col.id, node.id)}
         onKeyDown={onKeyDown}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -314,7 +339,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
         {node.type === 'collection' && <Icon name="box" className="tree-icon" />}
         {node.type === 'folder' && <Icon name="folder" className="tree-icon" />}
         {node.type === 'request' && <MethodBadge method={node.method} />}
-        {node.type === 'ws' && <MethodBadge method="WS" />}
+        {node.type === 'ws' && <MethodBadge method={connBadge(node)} />}
         {renaming === node.id ? (
           <InlineEdit
             value={node.name}
@@ -327,6 +352,8 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
         ) : (
           <span className="tree-name">{node.name}</span>
         )}
+        {node.type === 'collection' && <AccessBadge collectionId={col.id} />}
+        {node.type === 'collection' && <ReviewBadge col={col} openChanges={() => s.openCollectionTab(col.id, 'changes')} />}
         <IconButton
           icon="more"
           title="More actions"
@@ -365,7 +392,7 @@ function TreeNode({ node, col, depth, query, renaming, setRenaming, openMenu, dr
               e.preventDefault();
               openMenu({ x: e.clientX, y: e.clientY }, [
                 { label: 'Open', onClick: () => s.openExample(col.id, node.id, ex.id) },
-                { label: 'Delete', danger: true, onClick: () => s.deleteExample(col.id, node.id, ex.id) },
+                { label: 'Delete', danger: true, onClick: () => s.openModal({ type: 'confirm', title: 'Delete example', message: `Delete example "${ex.name}"?`, danger: true, onConfirm: () => s.deleteExample(col.id, node.id, ex.id) }) },
               ]);
             }}
           >
@@ -387,7 +414,10 @@ function EnvironmentsPanel() {
   const s = useStore.getState();
   const wid = useStore((st) => st.wid);
   const [renaming, setRenaming] = useState(null);
+  const [q, setQ] = useState('');
   const [openMenu, menu] = useMenu();
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? environments.filter((e) => e.name.toLowerCase().includes(needle) || e.values.some((v) => v.key.toLowerCase().includes(needle))) : environments;
   return (
     <>
       <PanelHead title="Environments">
@@ -399,8 +429,12 @@ function EnvironmentsPanel() {
           <span className="tree-name">Globals</span>
         </div>
         <div className="tree-divider" />
+        {environments.length > 0 && (
+          <input className="input small panel-filter" placeholder="Search environments" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQ('')} aria-label="Search environments" />
+        )}
         {environments.length === 0 && <div className="hint pad">No environments. Create one to switch variable sets (e.g. local, staging).</div>}
-        {environments.map((e) => {
+        {needle && shown.length === 0 && <div className="hint pad">No environment or variable matches “{q}”.</div>}
+        {shown.map((e) => {
           const items = [
             { label: activeEnvId === e.id ? 'Deactivate' : 'Set active', onClick: () => s.setActiveEnv(activeEnvId === e.id ? null : e.id) },
             { label: 'Rename', onClick: () => setRenaming(e.id) },
@@ -487,7 +521,64 @@ function HistoryPanel() {
     }
     return out;
   }, [history, q]);
-  const open = (h) => s.newRequestTab('request', { ...structuredClone(h.request), id: crypto.randomUUID(), name: h.request?.name && h.request.name !== 'New Request' ? h.request.name : h.url });
+  const collections = useStore((st) => st.collections);
+  /** the saved request a history entry was sent from, if it still exists */
+  const savedFor = (h) => {
+    const col = h.collectionId && collections.find((c) => c.id === h.collectionId);
+    const node = col && h.request?.id && findItem(col, h.request.id);
+    return node ? { col, node } : null;
+  };
+  const dayMenu = (e, g) =>
+    openMenu(e.currentTarget?.getBoundingClientRect ? e.currentTarget : { x: e.clientX, y: e.clientY }, [
+      {
+        label: `Delete ${g.items.length} request${g.items.length === 1 ? '' : 's'} from ${g.label}${q ? ' (matching the search)' : ''}`,
+        danger: true,
+        onClick: () =>
+          s.openModal({
+            type: 'confirm',
+            title: 'Delete history',
+            message: `Delete ${g.items.length} history entr${g.items.length === 1 ? 'y' : 'ies'} from ${g.label}? This cannot be undone.`,
+            danger: true,
+            onConfirm: async () => {
+              const { api } = await import('../api.js');
+              await api.deleteHistoryIds(s.wid, g.items.map((h) => h.id));
+              s.refreshHistory();
+            },
+          }),
+      },
+    ]);
+  /** the response saved when this history entry was sent (responses are stored per request, just before the entry) */
+  const responseFor = async (h) => {
+    if (!h.request?.id) return null;
+    const { api } = await import('../api.js');
+    const list = await api.responses(s.wid, h.request.id).catch(() => []);
+    const best = list.reduce((a, r) => (Math.abs(r.ts - h.ts) < Math.abs((a?.ts ?? -Infinity) - h.ts) ? r : a), null);
+    return best && Math.abs(best.ts - h.ts) < 5000 ? api.response(s.wid, h.request.id, best.id).catch(() => null) : null;
+  };
+  const open = (h) => {
+    const id = s.newRequestTab('request', { ...structuredClone(h.request), id: crypto.randomUUID(), name: h.request?.name && h.request.name !== 'New Request' ? h.request.name : h.url });
+    responseFor(h).then((full) => full && s.setTab(id, { result: full }));
+    return id;
+  };
+  const copyResponse = async (h) => {
+    const text = responseFor(h).then((full) => {
+      if (!full?.response) throw new Error('The response for this entry is no longer stored');
+      const { text } = decodeBody(full.response.bodyBase64);
+      try {
+        return JSON.stringify(JSON.parse(text), null, 2);
+      } catch {
+        return text;
+      }
+    });
+    try {
+      // start the clipboard write inside the click (the body is still loading), or the browser refuses it
+      if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+      else await navigator.clipboard.writeText(await text);
+      s.toast('Response copied');
+    } catch (e) {
+      s.toast(await text.then(() => 'Could not copy: ' + e.message, (err) => err.message), 'error');
+    }
+  };
   return (
     <>
       <PanelHead title="History">
@@ -519,7 +610,17 @@ function HistoryPanel() {
         {groups.length === 0 && <div className="hint pad">Requests you send will appear here.</div>}
         {groups.map((g) => (
           <div key={g.label}>
-            <div className="history-day">{g.label}</div>
+            <div
+              className="history-day"
+              onContextMenu={(e) => {
+                e.preventDefault();
+                dayMenu(e, g);
+              }}
+            >
+              <span>{g.label}</span>
+              <span className="hint small">{g.items.length}</span>
+              <IconButton icon="more" title={`Actions for ${g.label}`} className="tree-more" onClick={(e) => dayMenu(e, g)} />
+            </div>
             {g.items.map((h) => (
               <div
                 key={h.id}
@@ -528,8 +629,12 @@ function HistoryPanel() {
                 title={`${h.method} ${h.url}\n${new Date(h.ts).toLocaleString()}${h.error ? '\n' + h.error : ''}`}
                 onContextMenu={(e) => {
                   e.preventDefault();
+                  const saved = savedFor(h);
                   openMenu({ x: e.clientX, y: e.clientY }, [
                     { label: 'Open in new tab', onClick: () => open(h) },
+                    ...(saved ? [{ label: `Open saved request "${saved.node.name}"`, onClick: () => s.openItem(saved.col.id, saved.node.id) }] : []),
+                    { label: 'Copy response (pretty)', disabled: !h.status, onClick: () => copyResponse(h) },
+                    { label: 'Copy as cURL', onClick: () => copyAsCurl(h.request || { method: h.method, url: h.url, headers: [], body: { mode: 'none' } }, h.collectionId) },
                     {
                       label: 'Save to collection…',
                       onClick: () => {
@@ -610,6 +715,44 @@ function EntityPanel({ kind }) {
         })}
       </div>
       {menu}
+    </>
+  );
+}
+
+/** Lock for collections only their members see; your role when it limits what you can do. */
+function AccessBadge({ collectionId }) {
+  const a = useCollectionAccess(collectionId);
+  if (!a) return null;
+  return (
+    <span className="access-badge" title={`${a.mode === 'closed' ? 'Only people added to it can see this collection. ' : ''}Your role: ${roleLabel(a.role)}`}>
+      {a.mode === 'closed' && <Icon name="lock" size={11} />}
+      {!canRole(a.role, 'edit') && <span className="pill">{roleLabel(a.role)}</span>}
+    </span>
+  );
+}
+
+/** A fork's marker, and the number of open change requests of a collection. */
+function ReviewBadge({ col, openChanges }) {
+  const open = useStore((s) => s.reviews.filter((r) => r.target === col.id && r.status === 'open').length);
+  return (
+    <>
+      {col.forkOf && (
+        <span className="fork-mark" title={`Fork of ${col.forkOf.name}`}>
+          fork
+        </span>
+      )}
+      {open > 0 && (
+        <span
+          className="review-count"
+          title={`${open} open change request${open === 1 ? '' : 's'}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            openChanges();
+          }}
+        >
+          {open}
+        </span>
+      )}
     </>
   );
 }

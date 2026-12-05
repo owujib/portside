@@ -1,0 +1,20 @@
+name: Feature request
+description: An idea for something Portside should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem or the workflow, not just the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: textarea
+    id: elsewhere
+    attributes:
+      label: How do other tools handle it?
+      description: Postman, Insomnia, Bruno, curl ... if you know.

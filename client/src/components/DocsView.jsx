@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { resolveAuth } from '@shared/model.js';
+import { resolveAuth, connBadge } from '@shared/model.js';
 import { useStore } from '../store.js';
 import { MethodBadge, statusClass } from './ui.jsx';
 import { AUTH_LABELS } from './AuthEditor.jsx';
@@ -88,7 +88,7 @@ function RequestDoc({ item, chain, colId }) {
   return (
     <article className="doc-request" id={slug(item.id)}>
       <h3>
-        <MethodBadge method={item.type === 'ws' ? 'WS' : item.method} short={false} /> <span>{item.name}</span>
+        <MethodBadge method={item.type === 'ws' ? connBadge(item) : item.method} short={false} /> <span>{item.name}</span>
         <button className="link-btn" onClick={() => s.openItem(colId, item.id)}>
           Open request
         </button>
@@ -167,7 +167,7 @@ export default function DocsView({ collectionId, nodeId }) {
         );
         walkDocs(c, [...chain, c], depth + 1);
       } else {
-        toc.push({ id: c.id, name: c.name, depth, method: c.type === 'ws' ? 'WS' : c.method });
+        toc.push({ id: c.id, name: c.name, depth, method: c.type === 'ws' ? connBadge(c) : c.method });
         blocks.push(<RequestDoc key={c.id} item={c} chain={chain} colId={col.id} />);
       }
     }

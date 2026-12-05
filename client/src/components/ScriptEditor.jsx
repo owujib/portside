@@ -1,5 +1,8 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { EditorView } from '@codemirror/view';
 import CodeEditor from './CodeEditor.jsx';
+import { useVars } from './VarInput.jsx';
+import { scriptCompletions } from '../pmCompletions.js';
 
 const PRE = [
   ['Get an environment variable', 'pm.environment.get("variable_key");'],
@@ -35,8 +38,23 @@ const TEST = [
   ['Use Tiny Validator / Ajv', 'const Ajv = require("ajv");\nconst ajv = new Ajv();\nconst validate = ajv.compile({ type: "object" });\npm.test("valid", () => pm.expect(validate(pm.response.json())).to.be.true);'],
 ];
 
-export default function ScriptEditor({ value, onChange, kind = 'pre' }) {
+/** goTo: { line, column, nonce } moves the cursor to a script error (from the response pane or runner). */
+export default function ScriptEditor({ value, onChange, kind = 'pre', goTo, onGoToDone, collectionId }) {
   const view = useRef(null);
+  const vars = useVars(collectionId);
+  const varsRef = useRef(vars);
+  varsRef.current = vars;
+  const completions = useMemo(() => scriptCompletions(() => varsRef.current.names), []);
+  const jump = () => {
+    const v = view.current;
+    if (!v || !goTo?.line) return;
+    const line = v.state.doc.line(Math.min(Math.max(1, goTo.line), v.state.doc.lines));
+    const pos = Math.min(line.from + Math.max(0, (goTo.column || 1) - 1), line.to);
+    v.dispatch({ selection: { anchor: line.from, head: line.to > line.from ? line.to : pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+    v.focus();
+    onGoToDone?.();
+  };
+  useEffect(jump, [goTo?.nonce]);
   const insert = (code) => {
     const v = view.current;
     if (!v) return onChange((value ? value + '\n' : '') + code);
@@ -49,7 +67,7 @@ export default function ScriptEditor({ value, onChange, kind = 'pre' }) {
   return (
     <div className="script-editor">
       <div className="script-code">
-        <CodeEditor value={value} onChange={onChange} lang="javascript" onCreateEditor={(v) => (view.current = v)} placeholder={kind === 'pre' ? '// Runs before the request is sent. Use pm.* to read/set variables or modify pm.request.' : '// Runs after the response is received. Use pm.test() and pm.expect() to write tests.'} />
+        <CodeEditor value={value} onChange={onChange} lang="javascript" extensions={completions} onCreateEditor={(v) => ((view.current = v), setTimeout(jump))} placeholder={kind === 'pre' ? '// Runs before the request is sent. Use pm.* to read/set variables or modify pm.request.' : '// Runs after the response is received. Use pm.test() and pm.expect() to write tests.'} />
       </div>
       <div className="snippets">
         <div className="snippets-head">Snippets</div>

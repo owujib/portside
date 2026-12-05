@@ -1,21 +1,38 @@
+import fs from 'node:fs';
 // Full request pipeline: pre-request scripts -> resolve vars -> body -> auth -> send -> test scripts.
 import crypto from 'node:crypto';
 import Handlebars from 'handlebars';
-import { uid, resolveAuth } from '../shared/model.js';
+import { uid, resolveAuth, findItem } from '../shared/model.js';
 import { interpolateDeep } from '../shared/variables.js';
 import { applyPathVars } from '../shared/url.js';
 import { sendHttp } from './http-engine.js';
 import { applyAuth, parseDigestChallenge, digestAuthorization, fetchOAuth2Token } from './auth.js';
-import { runScript } from './sandbox.js';
+import { negotiateMessage, parseChallenge as parseNtlmChallenge, authenticateMessage } from './ntlm.js';
+import http from 'node:http';
+import https from 'node:https';
+import { runScript } from './script-runner.js';
+import { checkResponse } from './contract.js';
 
-export const USER_AGENT = 'Dispatch/0.1 (self-hosted API client)';
+import { USER_AGENT } from '../shared/model.js';
+export { USER_AGENT };
 
 const RAW_CT = { json: 'application/json', xml: 'application/xml', html: 'text/html', javascript: 'application/javascript', text: 'text/plain' };
 const hasHeader = (h, name) => h.some(([k]) => k.toLowerCase() === name.toLowerCase());
 
 export function tlsFor(store) {
   const certs = store.settings.certificates || {};
-  const read = (ref) => (ref?.fileId ? store.readFile(ref.fileId)?.buffer : undefined);
+  // a certificate is an uploaded file ({fileId}) or, from organization defaults, a file on disk ({path})
+  const read = (ref) => {
+    if (ref?.fileId) return store.readFile(ref.fileId)?.buffer;
+    if (ref?.path) {
+      try {
+        return fs.readFileSync(ref.path);
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  };
   const ca = read(certs.ca);
   return (hostname) => {
     const out = {};
@@ -44,7 +61,13 @@ export function engineOptions(store, reqSettings = {}, signal) {
     proxy: g.proxy,
     tls: tlsFor(store),
     maxSize: g.maxResponseSize || 50,
-    stripAuthOnRedirect: !!reqSettings.stripAuthOnRedirect,
+    // Postman default: the Authorization header is not carried to another host on redirect
+    followAuthHeader: !!reqSettings.followAuthHeader,
+    followOriginalMethod: !!reqSettings.followOriginalMethod,
+    removeRefererOnRedirect: !!reqSettings.removeRefererOnRedirect,
+    encodeUrl: reqSettings.encodeUrl !== false,
+    disabledTlsProtocols: reqSettings.disabledTlsProtocols || [],
+    ciphers: reqSettings.ciphers || '',
     signal,
   };
 }
@@ -61,7 +84,7 @@ export async function sendSimple(store, wid, { method, url, headers, body }, sig
 }
 
 function buildMultipart(parts) {
-  const boundary = '----DispatchFormBoundary' + crypto.randomBytes(12).toString('hex');
+  const boundary = '----PortsideFormBoundary' + crypto.randomBytes(12).toString('hex');
   const chunks = [];
   for (const p of parts) {
     let head = `--${boundary}\r\nContent-Disposition: form-data; name="${p.name.replace(/"/g, '%22')}"`;
@@ -172,6 +195,85 @@ export function serializeResponse(res) {
  * Execute one HTTP request item.
  * opts: { store, wid, item, chain: [collection, ...folders], scopes, environmentName, info, log, signal }
  */
+/**
+ * NTLM: negotiate -> challenge -> authenticate on ONE connection (keep-alive agent, one socket).
+ * Redirects are not followed during the handshake; the final leg follows them as usual.
+ */
+async function sendNtlm(auth, req, eopts, jar, log) {
+  const isHttps = req.url.trim().toLowerCase().startsWith('https:');
+  if (eopts.proxy?.enabled && eopts.proxy.url) log({ level: 'warn', message: 'NTLM through a proxy may fail: the proxy can split the handshake across connections.', ts: Date.now() });
+  const agent = new (isHttps ? https.Agent : http.Agent)({ keepAlive: true, maxSockets: 1 });
+  const base = req.headers.filter(([k]) => k.toLowerCase() !== 'authorization');
+  try {
+    const first = await sendHttp({ ...eopts, agent, followRedirects: false, method: req.method, url: req.url, headers: [...base, ['Authorization', 'NTLM ' + negotiateMessage()]], body: req.body, jar });
+    const offered = first.headers.filter(([k]) => k.toLowerCase() === 'www-authenticate').map(([, v]) => v);
+    const challenge = offered.map(parseNtlmChallenge).find(Boolean);
+    if (first.status !== 401 || !challenge) {
+      if (first.status === 401) log({ level: 'warn', message: `NTLM: the server did not send an NTLM challenge (offered: ${offered.join(' | ') || 'nothing'})`, ts: Date.now() });
+      return first;
+    }
+    const type3 = authenticateMessage(challenge, { username: auth.username, password: auth.password, domain: auth.domain, workstation: auth.workstation });
+    const res = await sendHttp({ ...eopts, agent, method: req.method, url: req.url, headers: [...base, ['Authorization', 'NTLM ' + type3]], body: req.body, jar });
+    log({ level: 'info', message: `NTLM: handshake completed${challenge.targetName ? ' with ' + challenge.targetName : ''} → ${res.status}`, ts: Date.now() });
+    return res;
+  } finally {
+    agent.destroy();
+  }
+}
+
+/**
+ * OAuth 2.0: when the token has expired and a refresh token is available, refresh it before sending
+ * ("Auto-refresh token", on by default). Returns the token fields to store on the request/folder/collection
+ * that owns the auth. Fails open: on error the old token is sent and the error is logged.
+ */
+async function refreshOAuth2IfExpired(auth, opts, log, signal) {
+  if (auth.autoRefresh === false || !auth.refreshToken || !auth.expiresAt || auth.expiresAt > Date.now() + 5000 || !auth.accessTokenUrl) return;
+  try {
+    const tok = await fetchOAuth2Token({ ...auth, grant_type: 'refresh_token' }, (m, u, h, b) => sendSimple(opts.store, null, { method: m, url: u, headers: h, body: b }, signal));
+    const patch = { accessToken: tok.access_token, refreshToken: tok.refresh_token || auth.refreshToken, expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : null, tokenType: tok.token_type || auth.tokenType || '' };
+    Object.assign(auth, patch);
+    log({ level: 'info', message: 'OAuth 2.0: access token had expired and was refreshed', ts: Date.now() });
+    return patch;
+  } catch (e) {
+    log({ level: 'error', message: 'OAuth 2.0 token refresh failed: ' + e.message, ts: Date.now() });
+  }
+}
+
+/** Stores a fetched/refreshed OAuth 2.0 token on the collection node that owns the auth. */
+export function applyAuthUpdate(col, update) {
+  if (!col || !update) return false;
+  const node = col.id === update.nodeId ? col : findItem(col, update.nodeId);
+  if (!node?.auth || node.auth.type !== 'oauth2') return false;
+  Object.assign(node.auth, update.patch);
+  return true;
+}
+
+/** "api.example.com, *.example.org, https://x.io" -> does `host` match? Empty list = any host. */
+export function hostAllowed(list, host) {
+  const pats = String(list || '')
+    .split(/[\s,]+/)
+    .map((p) => p.replace(/^[a-z]+:\/\//i, '').split(/[/:]/)[0].toLowerCase())
+    .filter(Boolean);
+  if (!pats.length) return true;
+  if (!host) return false;
+  return pats.some((p) => (p.startsWith('*.') ? host === p.slice(2) || host.endsWith(p.slice(1)) : host === p));
+}
+
+/** pm.vault backend (only handed to scripts when "Allow scripts to use the vault" is on). */
+function vaultApi(store) {
+  return {
+    get: (k) => store.vault().find((x) => x.key === k && x.enabled !== false)?.value,
+    set: (k, v) => {
+      const list = store.vault();
+      const ex = list.find((x) => x.key === k);
+      if (ex) ex.value = String(v ?? '');
+      else list.push({ key: String(k), value: String(v ?? ''), allowedDomains: '', enabled: true });
+      store.setVault(list);
+    },
+    unset: (k) => store.setVault(store.vault().filter((x) => x.key !== k)),
+  };
+}
+
 export async function executeRequest(opts) {
   const { store, wid, item, chain = [], scopes, environmentName, info = {}, signal } = opts;
   const result = {
@@ -201,16 +303,19 @@ export async function executeRequest(opts) {
     headers: item.headers || [],
     body: item.body || { mode: 'none' },
     auth: item.auth,
+    pathVars: item.pathVars || [],
   });
   const jar = store.jar(wid);
   const scriptTimeout = 60000;
   const sendRequest = (def) => sendSimple(store, wid, def, signal);
   const fullInfo = { ...info, requestName: item.name, requestId: item.id, collectionName: chain[0]?.name };
-  const ctx = (event, response) => ({ event, scopes, work, response, info: fullInfo, jar, sendRequest, log, environmentName, timeoutMs: scriptTimeout });
+  const vault = store.settings.vaultInScripts ? vaultApi(store) : undefined;
+  const ctx = (event, response) => ({ event, scopes, work, response, info: fullInfo, jar, sendRequest, log, environmentName, timeoutMs: scriptTimeout, vault });
 
-  const absorb = (r) => {
+  // which script failed: event + the request/folder/collection it belongs to (so the UI can open it)
+  const absorb = (r, node, event) => {
     result.tests.push(...r.tests);
-    result.scriptErrors.push(...r.errors);
+    for (const e of r.errors) result.scriptErrors.push({ ...(typeof e === 'string' ? { name: 'Error', message: e, line: null, column: null } : e), event, sourceId: node.id, sourceName: node.name, sourceType: node === item ? 'request' : node.type || 'collection' });
     if (r.nextRequest !== undefined) result.nextRequest = r.nextRequest;
     if (r.visualizer) result.visualizerSpec = r.visualizer;
     return r;
@@ -220,7 +325,15 @@ export async function executeRequest(opts) {
   for (const node of [...chain, item]) {
     const code = node.scripts?.pre;
     if (!code) continue;
-    const r = absorb(await runScript(code, ctx('prerequest')));
+    const r = absorb(await runScript(code, ctx('prerequest')), node, 'prerequest');
+    if (r.errors.length) {
+      // like Postman: a failing pre-request script stops the request from being sent
+      const e = result.scriptErrors.at(-1);
+      const where = `${e.sourceType === 'request' ? 'request' : e.sourceType} "${e.sourceName}"`;
+      result.error = { message: `The pre-request script of ${where} failed, so the request was not sent. ${e.name}: ${e.message}${e.line ? ` (line ${e.line})` : ''}`, code: 'PRE_REQUEST_SCRIPT_ERROR' };
+      log({ level: 'error', message: result.error.message, ts: Date.now(), request: item.name });
+      return finish(result);
+    }
     if (r.skipRequest) {
       result.skipped = true;
       log({ level: 'info', message: `Request "${item.name}" skipped by pm.execution.skipRequest()`, ts: Date.now() });
@@ -228,12 +341,30 @@ export async function executeRequest(opts) {
     }
   }
 
+  // {{vault:name}}: resolved from the encrypted vault; a secret with allowed domains is only used for those hosts
+  const baseLookup = scopes.lookup;
+  const vaultList = store.vault();
+  let requestHost = null;
+  if (vaultList.length)
+    scopes.lookup = (name) => {
+      if (!name.startsWith('vault:')) return baseLookup(name);
+      const v = vaultList.find((x) => x.key === name.slice(6) && x.enabled !== false);
+      if (!v) return undefined;
+      if (!hostAllowed(v.allowedDomains, requestHost)) {
+        log({ level: 'warn', message: `Vault secret "${v.key}" was not used: ${requestHost ? requestHost + ' is not one of its allowed domains' : 'it is limited to allowed domains and cannot be used in the URL host'}.`, ts: Date.now() });
+        return undefined;
+      }
+      return v.value;
+    };
   const resolve = scopes.resolve;
   try {
     // ---- URL
-    const pv = (item.pathVars || []).map((v) => ({ ...v, value: resolve(v.value ?? '') }));
+    const pv = (work.pathVars || []).map((v) => ({ ...v, value: resolve(v.value ?? '') }));
     let url = resolve(applyPathVars(work.url, pv, encodeURIComponent));
     url = url.trim();
+    try {
+      requestHost = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : 'http://' + url).hostname.toLowerCase();
+    } catch {}
     const unresolved = url.match(/^[^/?#]*\{\{([^{}]+)\}\}/);
     if (unresolved) throw Object.assign(new Error(`Variable {{${unresolved[1]}}} is not defined. Select an environment or define it in the collection/globals.`), { code: 'UNRESOLVED_VARIABLE' });
 
@@ -242,7 +373,9 @@ export async function executeRequest(opts) {
 
     // ---- body
     const built = buildBody(store, work.body, resolve, log);
-    if (built.contentType && built.body && !hasHeader(headers, 'content-type')) headers.push(['Content-Type', built.contentType]);
+    const off = new Set((item.disabledAutoHeaders || []).map((x) => x.toLowerCase()));
+    const auto = (name) => !off.has(name) && !hasHeader(headers, name);
+    if (built.contentType && built.body && auto('content-type')) headers.push(['Content-Type', built.contentType]);
     if (work.body?.mode === 'formdata' && built.contentType) {
       // multipart boundary must match the body we built
       const i = headers.findIndex(([k]) => k.toLowerCase() === 'content-type');
@@ -251,30 +384,38 @@ export async function executeRequest(opts) {
 
     // ---- automatic headers
     const g = store.settings;
-    if (g.autoUserAgent !== false && !hasHeader(headers, 'user-agent')) headers.push(['User-Agent', USER_AGENT]);
-    if (!hasHeader(headers, 'accept')) headers.push(['Accept', '*/*']);
-    if (g.sendNoCacheHeader !== false && !hasHeader(headers, 'cache-control')) headers.push(['Cache-Control', 'no-cache']);
-    if (!hasHeader(headers, 'accept-encoding')) headers.push(['Accept-Encoding', 'gzip, deflate, br']);
+    if (g.autoUserAgent !== false && auto('user-agent')) headers.push(['User-Agent', USER_AGENT]);
+    if (auto('accept')) headers.push(['Accept', '*/*']);
+    if (g.sendNoCacheHeader !== false && auto('cache-control')) headers.push(['Cache-Control', 'no-cache']);
+    if (auto('accept-encoding')) headers.push(['Accept-Encoding', 'gzip, deflate, br']);
 
     // ---- auth
-    const { auth: rawAuth } = resolveAuth([...chain, work]);
+    const { auth: rawAuth, source: authSource } = resolveAuth([...chain, work]);
     const auth = interpolateDeep(rawAuth, scopes.lookup);
     const req = { method: work.method, url, headers, body: built.body, formParams: built.formParams || null };
-    if (auth.type === 'oauth2' && !auth.accessToken && auth.autoFetch && auth.accessTokenUrl && ['client_credentials', 'password'].includes(auth.grant_type)) {
+    let tokenPatch = null;
+    const expired = auth.expiresAt && auth.expiresAt < Date.now() + 5000;
+    if (auth.type === 'oauth2' && (!auth.accessToken || (expired && !auth.refreshToken)) && auth.autoFetch && auth.accessTokenUrl && ['client_credentials', 'password'].includes(auth.grant_type)) {
       try {
         const tok = await fetchOAuth2Token(auth, (m, u, h, b) => sendSimple(store, null, { method: m, url: u, headers: h, body: b }, signal));
-        auth.accessToken = tok.access_token;
+        tokenPatch = { accessToken: tok.access_token, refreshToken: tok.refresh_token || '', expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : null, tokenType: tok.token_type || '' };
+        Object.assign(auth, tokenPatch);
         log({ level: 'info', message: 'OAuth 2.0: fetched new access token automatically', ts: Date.now() });
       } catch (e) {
         log({ level: 'error', message: 'OAuth 2.0 auto token fetch failed: ' + e.message, ts: Date.now() });
       }
-    }
-    if (auth.type !== 'digest') applyAuth(auth, req);
-    else if (auth.realm && auth.nonce) req.headers.push(['Authorization', digestAuthorization(auth, req.method, req.url, {})]);
+    } else if (auth.type === 'oauth2') tokenPatch = await refreshOAuth2IfExpired(auth, opts, log, signal);
+    // the new token is stored where the auth is defined (request, folder or collection) so it is reused
+    if (tokenPatch && authSource) result.authUpdate = { nodeId: authSource.id, patch: tokenPatch };
+    if (auth.type === 'digest') {
+      if (auth.realm && auth.nonce) req.headers.push(['Authorization', digestAuthorization(auth, req.method, req.url, {})]);
+    } else if (auth.type !== 'ntlm') applyAuth(auth, req);
 
     const eopts = engineOptions(store, item.settings, signal);
     const useJar = item.settings?.disableCookies ? null : jar;
-    let res = await sendHttp({ ...eopts, method: req.method, url: req.url, headers: req.headers, body: req.body, jar: useJar });
+    let res;
+    if (auth.type === 'ntlm') res = await sendNtlm(auth, req, eopts, useJar, log);
+    else res = await sendHttp({ ...eopts, method: req.method, url: req.url, headers: req.headers, body: req.body, jar: useJar });
 
     if (auth.type === 'digest' && res.status === 401 && !(auth.realm && auth.nonce)) {
       const challenge = parseDigestChallenge(res.headers.find(([k]) => k.toLowerCase() === 'www-authenticate')?.[1]);
@@ -300,11 +441,23 @@ export async function executeRequest(opts) {
     for (const node of [...chain, item]) {
       const code = node.scripts?.test;
       if (!code) continue;
-      absorb(await runScript(code, { ...ctx('test', res), work: sentWork }));
+      absorb(await runScript(code, { ...ctx('test', res), work: sentWork }), node, 'test');
+    }
+
+    // ---- contract tests: the response against the collection's OpenAPI spec
+    const apiSpec = chain[0]?.apiSpec;
+    if (apiSpec?.spec && apiSpec.validate !== false && !opts.noContract) {
+      try {
+        result.tests.push(...checkResponse(apiSpec, { method: req.method, url: res.finalUrl || req.url, status: res.status, headers: res.headers, body: res.body }));
+      } catch (e) {
+        log({ level: 'warn', message: `Contract check skipped: ${e.message}`, ts: Date.now(), request: item.name });
+      }
     }
   } catch (e) {
     result.error = { message: e.message, code: e.code || null };
     log({ level: 'error', message: `${work.method} ${work.url} failed: ${e.message}`, ts: Date.now(), request: item.name });
+  } finally {
+    scopes.lookup = baseLookup;
   }
   return finish(result);
 }

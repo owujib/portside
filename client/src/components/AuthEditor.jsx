@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { resolveAuth } from '@shared/model.js';
 import VarInput, { useVars } from './VarInput.jsx';
-import { Select, Toggle } from './ui.jsx';
+import { Select, Toggle, IconButton } from './ui.jsx';
 import { api } from '../api.js';
 import { useStore } from '../store.js';
 
@@ -17,6 +17,9 @@ export const AUTH_LABELS = {
   oauth2: 'OAuth 2.0',
   awsv4: 'AWS Signature',
   hawk: 'Hawk Authentication',
+  ntlm: 'NTLM Authentication',
+  edgegrid: 'Akamai EdgeGrid',
+  asap: 'ASAP (Atlassian)',
 };
 
 const F = (key, label, opts = {}) => ({ key, label, ...opts });
@@ -28,7 +31,7 @@ const FIELDS = {
     F('algorithm', 'Algorithm', { options: ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512'] }),
     F('secret', 'Secret (HS*)', { secret: true }),
     F('isSecretBase64Encoded', 'Secret Base64 encoded', { bool: true }),
-    F('privateKey', 'Private key PEM (RS/PS/ES)', { multiline: true }),
+    F('privateKey', 'Private key PEM (RS/PS/ES)', { multiline: true, secret: true }),
     F('payload', 'Payload (JSON)', { multiline: true, placeholder: '{"sub": "1234567890", "iat": 1516239022}' }),
     F('header', 'Extra JWT headers (JSON)', { multiline: true, placeholder: '{"kid": "key-1"}' }),
     F('addTokenTo', 'Add JWT token to', { options: [{ value: 'header', label: 'Request Header' }, { value: 'queryParam', label: 'Query Param' }] }),
@@ -50,7 +53,7 @@ const FIELDS = {
     F('consumerSecret', 'Consumer Secret', { secret: true }),
     F('token', 'Access Token'),
     F('tokenSecret', 'Token Secret', { secret: true }),
-    F('privateKey', 'Private key (RSA)', { multiline: true }),
+    F('privateKey', 'Private key (RSA)', { multiline: true, secret: true }),
     F('addParamsToHeader', 'Add params to header', { bool: true, default: true }),
     F('callback', 'Callback URL', { advanced: true }),
     F('verifier', 'Verifier', { advanced: true }),
@@ -60,20 +63,76 @@ const FIELDS = {
     F('realm', 'Realm', { advanced: true }),
   ],
   awsv4: [
-    F('accessKey', 'AccessKey'),
+    F('accessKey', 'AccessKey', { secret: true }),
     F('secretKey', 'SecretKey', { secret: true }),
     F('region', 'AWS Region', { placeholder: 'us-east-1' }),
     F('service', 'Service Name', { placeholder: 'execute-api' }),
     F('sessionToken', 'Session Token', { secret: true, advanced: true }),
     F('addAuthDataToQuery', 'Add auth data to query', { bool: true, advanced: true }),
   ],
-  hawk: [F('authId', 'Hawk Auth ID'), F('authKey', 'Hawk Auth Key', { secret: true }), F('algorithm', 'Algorithm', { options: ['sha256', 'sha1'] }), F('extraData', 'ext', { advanced: true }), F('nonce', 'Nonce', { advanced: true }), F('timestamp', 'Timestamp', { advanced: true })],
+  hawk: [
+    F('authId', 'Hawk Auth ID'),
+    F('authKey', 'Hawk Auth Key', { secret: true }),
+    F('algorithm', 'Algorithm', { options: ['sha256', 'sha1'] }),
+    F('user', 'User', { advanced: true }),
+    F('nonce', 'Nonce', { advanced: true }),
+    F('extraData', 'ext', { advanced: true }),
+    F('app', 'app', { advanced: true }),
+    F('delegation', 'dlg', { advanced: true }),
+    F('timestamp', 'Timestamp', { advanced: true }),
+    F('includePayloadHash', 'Include payload hash', { bool: true, advanced: true }),
+  ],
+  ntlm: [
+    F('username', 'Username', { placeholder: 'user, DOMAIN\\user or user@domain' }),
+    F('password', 'Password', { secret: true }),
+    F('domain', 'Domain', { advanced: true }),
+    F('workstation', 'Workstation', { advanced: true }),
+  ],
+  edgegrid: [
+    F('accessToken', 'Access Token', { secret: true }),
+    F('clientToken', 'Client Token', { secret: true }),
+    F('clientSecret', 'Client Secret', { secret: true }),
+    F('nonce', 'Nonce', { advanced: true, placeholder: 'random per request' }),
+    F('timestamp', 'Timestamp', { advanced: true, placeholder: 'current time, e.g. 20260101T00:00:00+0000' }),
+    F('headersToSign', 'Headers to Sign', { advanced: true, placeholder: 'comma separated, e.g. X-Custom' }),
+    F('maxBodySize', 'Max body size (bytes)', { advanced: true, placeholder: '131072' }),
+  ],
+  asap: [
+    F('alg', 'Algorithm', { options: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512'] }),
+    F('iss', 'Issuer'),
+    F('aud', 'Audience'),
+    F('kid', 'Key ID'),
+    F('privateKey', 'Private key PEM', { multiline: true, secret: true, placeholder: '-----BEGIN PRIVATE KEY-----' }),
+    F('sub', 'Subject', { advanced: true, placeholder: 'defaults to the issuer' }),
+    F('claims', 'Additional claims (JSON)', { advanced: true, multiline: true, placeholder: '{"scope": "read"}' }),
+    F('exp', 'Expiry (seconds)', { advanced: true, placeholder: '3600' }),
+  ],
 };
+
+/** Secret fields are masked until revealed; values can still use {{variables}}. */
+function SecretInput({ value, onChange, placeholder, multiline }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className={`secret-input ${multiline ? 'multi' : ''}`}>
+      {multiline && !show ? (
+        <div className="secret-mask" onClick={() => setShow(true)} title="Click to show">
+          {value ? '•'.repeat(Math.min(32, String(value).length)) + (String(value).length > 32 ? ' …' : '') : <span className="hint">{placeholder}</span>}
+        </div>
+      ) : multiline ? (
+        <textarea className="input mono" rows={4} value={value || ''} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} spellCheck={false} autoFocus />
+      ) : (
+        <VarInput value={value ?? ''} type={show ? 'text' : 'password'} placeholder={placeholder} onChange={onChange} />
+      )}
+      <IconButton icon={show ? 'eyeOff' : 'eye'} title={show ? 'Hide' : 'Show'} onClick={() => setShow(!show)} />
+    </div>
+  );
+}
 
 function Field({ f, value, onChange }) {
   if (f.options)
     return <Select value={value ?? (typeof f.options[0] === 'string' ? f.options[0] : f.options[0].value)} onChange={onChange} options={f.options} />;
   if (f.bool) return <Toggle checked={value ?? f.default ?? false} onChange={onChange} />;
+  if (f.secret) return <SecretInput value={value} onChange={onChange} placeholder={f.placeholder || f.label} multiline={f.multiline} />;
   if (f.multiline) return <textarea className="input mono" rows={4} value={value || ''} placeholder={f.placeholder} onChange={(e) => onChange(e.target.value)} spellCheck={false} />;
   return <VarInput value={value ?? ''} placeholder={f.placeholder || f.label} onChange={onChange} />;
 }
@@ -108,18 +167,102 @@ function FieldGrid({ fields, auth, set }) {
   );
 }
 
+/** OAuth 2.0 token list: tokens are kept per auth config on this device and never exported. */
+function TokenManager({ auth, set, onUse, onClose }) {
+  const tokens = auth.tokens || [];
+  const expired = tokens.filter((t) => t.expiresAt && t.expiresAt < Date.now());
+  const [open, setOpen] = useState(null);
+  const remove = (ids) => {
+    const left = tokens.filter((t) => !ids.includes(t.id));
+    set({ tokens: left, ...(ids.includes(auth.currentTokenId) ? { currentTokenId: null } : {}) });
+  };
+  return (
+    <div className="token-manager">
+      <div className="row gap">
+        <b>Manage access tokens</b>
+        <span className="hint small">{tokens.length} saved · kept on this device, never exported</span>
+        <div className="spacer" />
+        <button className="btn btn-sm btn-secondary" disabled={!expired.length} onClick={() => remove(expired.map((t) => t.id))}>
+          Delete expired ({expired.length})
+        </button>
+        <button className="btn btn-sm btn-secondary" disabled={!tokens.length} onClick={() => remove(tokens.map((t) => t.id))}>
+          Delete all
+        </button>
+        <button className="btn btn-sm" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      {tokens.length === 0 && <div className="hint">No tokens yet. Use Get New Access Token below.</div>}
+      {tokens.map((t) => {
+        const isExpired = t.expiresAt && t.expiresAt < Date.now();
+        return (
+          <div key={t.id} className={`token-row ${t.id === auth.currentTokenId ? 'current' : ''}`}>
+            <div className="row gap">
+              <button className="link-btn token-name" onClick={() => setOpen(open === t.id ? null : t.id)}>
+                {t.name}
+              </button>
+              {t.id === auth.currentTokenId && <span className="var-note">in use</span>}
+              {isExpired && <span className="var-note warn">expired</span>}
+              <span className="hint small">{t.expiresAt ? (isExpired ? 'expired ' : 'expires ') + new Date(t.expiresAt).toLocaleString() : 'no expiry given'}</span>
+              <div className="spacer" />
+              <button className="btn btn-sm btn-secondary" onClick={() => onUse(t)}>
+                Use token
+              </button>
+              <IconButton icon="trash" title="Delete token" onClick={() => remove([t.id])} />
+            </div>
+            {open === t.id && (
+              <dl className="token-details">
+                <dt>Token type</dt>
+                <dd>{t.tokenType || '—'}</dd>
+                <dt>Scope</dt>
+                <dd>{t.scope || '—'}</dd>
+                <dt>Received</dt>
+                <dd>{new Date(t.createdAt).toLocaleString()}</dd>
+                <dt>Access token</dt>
+                <dd className="mono">
+                  {String(t.accessToken).slice(0, 12)}… ({String(t.accessToken).length} characters)
+                </dd>
+                <dt>Refresh token</dt>
+                <dd>{t.refreshToken ? 'yes' : 'no'}</dd>
+                <dt>ID token</dt>
+                <dd>{t.idToken ? 'yes' : 'no'}</dd>
+              </dl>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function OAuth2({ auth, set }) {
   const vars = useVars();
   const toast = useStore((s) => s.toast);
   const [busy, setBusy] = useState(false);
+  const [manage, setManage] = useState(false);
   const grant = auth.grant_type || 'authorization_code';
   const redirect = auth.redirect_uri || `${location.origin}/oauth/callback`;
   const r = (k) => vars.resolve(auth[k] || '');
 
-  const finishToken = (tok) => {
-    set({ accessToken: tok.access_token, refreshToken: tok.refresh_token || auth.refreshToken || '', tokenType: tok.token_type || '', expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : null, idToken: tok.id_token || '' });
-    toast('Access token received', 'success');
+  // Every token received is kept in the token list (stays on this device; never exported) and becomes current.
+  const finishToken = (tok, refreshedId) => {
+    const entry = {
+      id: refreshedId || Math.random().toString(36).slice(2),
+      name: auth.tokenName || 'Token ' + new Date().toLocaleString(),
+      accessToken: tok.access_token,
+      refreshToken: tok.refresh_token || auth.refreshToken || '',
+      tokenType: tok.token_type || '',
+      idToken: tok.id_token || '',
+      scope: tok.scope || r('scope'),
+      expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : null,
+      createdAt: Date.now(),
+    };
+    if (refreshedId) entry.name = (auth.tokens || []).find((t) => t.id === refreshedId)?.name || entry.name;
+    const tokens = [entry, ...(auth.tokens || []).filter((t) => t.id !== entry.id)].slice(0, 20);
+    set({ accessToken: entry.accessToken, refreshToken: entry.refreshToken, tokenType: entry.tokenType, expiresAt: entry.expiresAt, idToken: entry.idToken, currentTokenId: entry.id, tokens });
+    toast(refreshedId ? 'Access token refreshed' : 'Access token received', 'success');
   };
+  const useToken = (t) => set({ accessToken: t.accessToken, refreshToken: t.refreshToken || '', tokenType: t.tokenType || '', expiresAt: t.expiresAt || null, idToken: t.idToken || '', currentTokenId: t.id });
 
   const getToken = async () => {
     setBusy(true);
@@ -150,7 +293,7 @@ function OAuth2({ auth, set }) {
         u.searchParams.set('code_challenge', pkce.challenge);
         u.searchParams.set('code_challenge_method', auth.challengeAlgorithm === 'plain' ? 'plain' : 'S256');
       }
-      const popup = window.open(u.href, 'dispatch-oauth', 'width=520,height=720');
+      const popup = window.open(u.href, 'portside-oauth', 'width=520,height=720');
       if (!popup) throw new Error('Popup blocked. Allow popups for this page.');
       const data = await new Promise((resolve, reject) => {
         const timer = setInterval(() => {
@@ -161,7 +304,7 @@ function OAuth2({ auth, set }) {
           }
         }, 500);
         function onMsg(e) {
-          if (e.origin !== location.origin || e.data?.type !== 'dispatch-oauth') return;
+          if (e.origin !== location.origin || e.data?.type !== 'portside-oauth') return;
           clearInterval(timer);
           window.removeEventListener('message', onMsg);
           resolve(e.data);
@@ -183,7 +326,7 @@ function OAuth2({ auth, set }) {
   const refresh = async () => {
     setBusy(true);
     try {
-      finishToken(await api.oauth2Token({ grant_type: 'refresh_token', refreshToken: r('refreshToken'), accessTokenUrl: r('accessTokenUrl'), clientId: r('clientId'), clientSecret: r('clientSecret'), client_authentication: auth.client_authentication || 'header' }));
+      finishToken(await api.oauth2Token({ grant_type: 'refresh_token', refreshToken: auth.refreshToken, accessTokenUrl: r('accessTokenUrl'), clientId: r('clientId'), clientSecret: r('clientSecret'), client_authentication: auth.client_authentication || 'header' }), auth.currentTokenId);
     } catch (e) {
       toast(e.message, 'error');
     } finally {
@@ -204,6 +347,7 @@ function OAuth2({ auth, set }) {
     })[k]?.includes(grant) ?? true;
 
   const cfg = [
+    F('tokenName', 'Token Name', { placeholder: 'e.g. Staging admin' }),
     F('grant_type', 'Grant type', {
       options: [
         { value: 'authorization_code', label: 'Authorization Code' },
@@ -217,9 +361,9 @@ function OAuth2({ auth, set }) {
     F('authUrl', 'Auth URL'),
     F('accessTokenUrl', 'Access Token URL'),
     F('clientId', 'Client ID'),
-    F('clientSecret', 'Client Secret'),
+    F('clientSecret', 'Client Secret', { secret: true }),
     F('username', 'Username'),
-    F('password', 'Password'),
+    F('password', 'Password', { secret: true }),
     F('challengeAlgorithm', 'Code Challenge Method', { options: ['S256', 'plain'] }),
     F('scope', 'Scope', { placeholder: 'e.g. read:org' }),
     F('state', 'State'),
@@ -231,13 +375,31 @@ function OAuth2({ auth, set }) {
   return (
     <div className="auth-fields">
       <div className="section-title">Current Token</div>
+      {(auth.tokens || []).length > 0 && (
+        <label className="form-row">
+          <span>Token</span>
+          <Select
+            value={auth.currentTokenId && auth.tokens.some((t) => t.id === auth.currentTokenId) ? auth.currentTokenId : ''}
+            onChange={(id) => (id === '__manage' ? setManage(true) : id ? useToken(auth.tokens.find((t) => t.id === id)) : null)}
+            options={[
+              { value: '', label: auth.accessToken ? 'Custom token' : 'Select a token' },
+              { divider: true },
+              ...auth.tokens.map((t) => ({ value: t.id, label: t.name + (t.expiresAt && t.expiresAt < Date.now() ? ' (expired)' : '') })),
+              { divider: true },
+              { value: '__manage', label: 'Manage tokens…' },
+            ]}
+          />
+        </label>
+      )}
       <label className="form-row">
         <span>Access Token</span>
-        <VarInput value={auth.accessToken || ''} onChange={(v) => set({ accessToken: v })} placeholder="Access token" />
+        <SecretInput value={auth.accessToken || ''} onChange={(v) => set({ accessToken: v, currentTokenId: null })} placeholder="Access token" />
       </label>
       {auth.expiresAt && (
-        <div className="hint form-row-hint">
-          {auth.expiresAt > Date.now() ? `Expires ${new Date(auth.expiresAt).toLocaleString()}` : 'Token expired'}
+        <div className={`hint form-row-hint ${auth.expiresAt > Date.now() ? '' : 'warn-text'}`}>
+          {auth.expiresAt > Date.now()
+            ? `Expires ${new Date(auth.expiresAt).toLocaleString()}`
+            : `Expired ${new Date(auth.expiresAt).toLocaleString()}${auth.refreshToken && auth.autoRefresh !== false ? ': it will be refreshed on the next send' : ''}`}
         </div>
       )}
       <label className="form-row">
@@ -248,6 +410,12 @@ function OAuth2({ auth, set }) {
         <span>Add token to</span>
         <Select value={auth.addTokenTo || 'header'} onChange={(v) => set({ addTokenTo: v })} options={[{ value: 'header', label: 'Request Headers' }, { value: 'queryParams', label: 'Request URL' }]} />
       </label>
+      <label className="form-row">
+        <span>Auto-refresh token</span>
+        <Toggle checked={auth.autoRefresh !== false} onChange={(v) => set({ autoRefresh: v })} />
+      </label>
+      <div className="hint form-row-hint">When the token has expired and a refresh token is available, it is refreshed before the request is sent.</div>
+      {manage && <TokenManager auth={auth} set={set} onUse={useToken} onClose={() => setManage(false)} />}
       <div className="section-title">Configure New Token</div>
       {cfg.map((f) => (
         <label key={f.key} className="form-row">
@@ -265,7 +433,7 @@ function OAuth2({ auth, set }) {
           </button>
         )}
         {auth.accessToken && (
-          <button className="btn" onClick={() => set({ accessToken: '', refreshToken: '', expiresAt: null })}>
+          <button className="btn" onClick={() => set({ accessToken: '', refreshToken: '', expiresAt: null, idToken: '', currentTokenId: null })}>
             Clear Token
           </button>
         )}
@@ -283,6 +451,12 @@ export default function AuthEditor({ auth = { type: 'inherit' }, onChange, chain
   const set = (patch) => onChange({ ...auth, ...patch });
   const types = Object.keys(AUTH_LABELS).filter((t) => allowInherit || t !== 'inherit');
   const inherited = auth.type === 'inherit' ? resolveAuth(chain) : null;
+  const openSource = (colId, nodeId) => {
+    const st = useStore.getState();
+    if (!colId) return;
+    st.openItem(colId, nodeId);
+    st.setTabUi(useStore.getState().activeTabId, { tab: 'auth' });
+  };
   return (
     <div className="auth-editor">
       <div className="auth-left">
@@ -294,7 +468,9 @@ export default function AuthEditor({ auth = { type: 'inherit' }, onChange, chain
           {auth.type === 'inherit'
             ? 'The authorization header will be automatically generated when you send the request, based on the parent folder or collection.'
             : auth.type === 'noauth'
-              ? 'This request does not use any authorization.'
+              ? allowInherit
+                ? 'This request does not use any authorization.'
+                : 'No authorization: requests that inherit from here are sent without it.'
               : 'The authorization header will be automatically generated when you send the request. Use variables to keep secrets out of requests.'}
         </p>
       </div>
@@ -303,7 +479,11 @@ export default function AuthEditor({ auth = { type: 'inherit' }, onChange, chain
           <div className="hint">
             {inherited?.source ? (
               <>
-                This request is using <b>{AUTH_LABELS[inherited.auth.type]}</b> from <b>{inherited.source.name}</b>.
+                This request is using <b>{AUTH_LABELS[inherited.auth.type] || inherited.auth.type}</b> from{' '}
+                <button className="link-btn" title="Open its Authorization settings" onClick={() => openSource(chain[0]?.id, inherited.source.id)}>
+                  {inherited.source.name}
+                </button>
+                .
               </>
             ) : (
               'No auth configured on any parent. The request is sent without authorization.'

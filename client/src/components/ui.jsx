@@ -32,6 +32,9 @@ const P = {
   moon: 'M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z',
   plug: 'M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 01-12 0V8z',
   check: 'M20 6L9 17l-5-5',
+  lock: 'M6 11h12v10H6zM9 11V7a3 3 0 0 1 6 0v4',
+  alert: 'M12 3l10 18H2zM12 10v5M12 18v.01',
+  info: 'M12 22a10 10 0 100-20 10 10 0 000 20zM12 16v-5M12 8v.01',
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
   edit: 'M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4z',
   wrap: 'M3 6h18M3 12h15a3 3 0 110 6h-4M3 18h7M16 16l-2 2 2 2',
@@ -44,6 +47,8 @@ const P = {
   book: 'M4 19.5A2.5 2.5 0 016.5 17H20V2H6.5A2.5 2.5 0 004 4.5v15zM4 19.5A2.5 2.5 0 006.5 22H20v-5',
   undo: 'M3 7v6h6M21 17a9 9 0 00-15-6.7L3 13',
   sidebar: 'M3 3h18v18H3zM9 3v18',
+  cloud: 'M18 10h-1.26A8 8 0 109 20h9a5 5 0 000-10z',
+  refresh: 'M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15',
 };
 
 export function Icon({ name, size = 14, className = '', style }) {
@@ -63,7 +68,7 @@ export function IconButton({ icon, title, onClick, className = '', size = 14, ac
 }
 
 export const methodColor = (m) =>
-  ({ GET: 'var(--m-get)', POST: 'var(--m-post)', PUT: 'var(--m-put)', PATCH: 'var(--m-patch)', DELETE: 'var(--m-delete)', HEAD: 'var(--m-head)', OPTIONS: 'var(--m-options)', WS: 'var(--m-ws)' })[m] || 'var(--text-dim)';
+  ({ GET: 'var(--m-get)', POST: 'var(--m-post)', PUT: 'var(--m-put)', PATCH: 'var(--m-patch)', DELETE: 'var(--m-delete)', HEAD: 'var(--m-head)', OPTIONS: 'var(--m-options)', WS: 'var(--m-ws)', SIO: 'var(--m-ws)', MQTT: 'var(--m-ws)', gRPC: 'var(--m-patch)' })[m] || 'var(--text-dim)';
 
 export function MethodBadge({ method, short = true }) {
   const label = short ? ({ DELETE: 'DEL', OPTIONS: 'OPT', PATCH: 'PATCH' }[method] || method) : method;

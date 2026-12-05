@@ -143,11 +143,7 @@ export function parseCurl(cmd) {
     if (jsonish) {
       body.mode = 'raw';
       body.rawLang = 'json';
-      try {
-        body.raw = JSON.stringify(JSON.parse(joined), null, 2);
-      } catch {
-        body.raw = joined;
-      }
+      body.raw = joined; // byte for byte, like Postman: reformatting would break signed bodies (Beautify is one click away)
       if (isJson && !hasHeader('content-type')) headers.push(kv('Content-Type', 'application/json'));
       if (isJson && !hasHeader('accept')) headers.push(kv('Accept', 'application/json'));
     } else if ((!ct || /x-www-form-urlencoded/i.test(ct)) && (urlencoded.length || /^[^=&\s]+=[^&]*(&[^=&\s]+=[^&]*)*$/.test(joined))) {

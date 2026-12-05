@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Dispatch Demo",
-    "description": "Runs against Dispatch's built-in /echo endpoint, so it works offline. Shows variables, scripts, tests, auth inheritance, path variables and chained requests.",
+    "name": "Portside Demo",
+    "description": "Runs against Portside's built-in /echo endpoint, so it works offline. Shows variables, scripts, tests, auth inheritance, path variables and chained requests.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [

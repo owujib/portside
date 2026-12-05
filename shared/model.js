@@ -3,6 +3,19 @@
 export const uid = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 
+export const USER_AGENT = 'Portside/2 (self-hosted API client)';
+
+/** Headers Portside adds automatically (Postman's "hidden" headers). locked = cannot be turned off. */
+export const AUTO_HEADERS = [
+  { key: 'Content-Type', locked: false },
+  { key: 'Content-Length', locked: true },
+  { key: 'Host', locked: true },
+  { key: 'User-Agent', locked: false },
+  { key: 'Accept', locked: false },
+  { key: 'Accept-Encoding', locked: false },
+  { key: 'Cache-Control', locked: false },
+];
+
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'TRACE', 'CONNECT'];
 
 export const kv = (key = '', value = '', extra = {}) => ({ id: uid(), key, value, enabled: true, description: '', ...extra });
@@ -23,7 +36,12 @@ export const defaultSettings = () => ({
   verifySSL: true,
   timeout: 0, // ms, 0 = global default
   disableCookies: false,
-  stripAuthOnRedirect: false,
+  followOriginalMethod: false,
+  followAuthHeader: false,
+  removeRefererOnRedirect: false,
+  encodeUrl: true,
+  disabledTlsProtocols: [],
+  ciphers: '',
 });
 
 export function newRequest(partial = {}) {
@@ -45,21 +63,40 @@ export function normalizeRequest(r) {
     auth: r.auth ?? { type: 'inherit' },
     scripts: { pre: '', test: '', ...(r.scripts || {}) },
     settings: { ...defaultSettings(), ...(r.settings || {}) },
+    disabledAutoHeaders: r.disabledAutoHeaders ?? [], // lower-case names of auto headers turned off
     examples: r.examples ?? [],
+    // set by an OpenAPI import, so a re-import of the spec can merge instead of duplicating
+    ...(r.specOp ? { specOp: r.specOp, specBase: r.specBase } : {}),
   };
 }
 
+// The protocols of a connection item (type 'ws'): a plain WebSocket, or Socket.IO, MQTT or gRPC.
+export const PROTOCOLS = {
+  websocket: { label: 'WebSocket', badge: 'WS', placeholder: 'wss://echo.example.com' },
+  socketio: { label: 'Socket.IO', badge: 'SIO', placeholder: 'http://localhost:3000/namespace' },
+  mqtt: { label: 'MQTT', badge: 'MQTT', placeholder: 'mqtt://broker.example.com:1883' },
+  grpc: { label: 'gRPC', badge: 'gRPC', placeholder: 'grpc://localhost:50051' },
+};
+export const protocolOf = (item) => (PROTOCOLS[item?.protocol] ? item.protocol : 'websocket');
+/** The short label shown in the sidebar and tabs for a connection item. */
+export const connBadge = (item) => PROTOCOLS[protocolOf(item)].badge;
+
 export function newWsRequest(partial = {}) {
+  const protocol = PROTOCOLS[partial.protocol] ? partial.protocol : 'websocket';
   return {
     id: uid(),
     type: 'ws',
-    name: 'New WebSocket',
+    protocol,
+    name: `New ${PROTOCOLS[protocol].label}${protocol === 'websocket' || protocol === 'grpc' ? ' request' : ' connection'}`,
     description: '',
     url: '',
     headers: [],
     protocols: '',
-    messages: [{ id: uid(), name: 'Message 1', text: '' }],
+    messages: [{ id: uid(), name: 'Message 1', text: '', ...(protocol === 'socketio' && { event: 'message' }), ...(protocol === 'mqtt' && { topic: '', qos: 0, retain: false }) }],
     settings: { verifySSL: true },
+    ...(protocol === 'socketio' && { socketio: { path: '/socket.io/', version: 4, auth: '' } }),
+    ...(protocol === 'mqtt' && { mqtt: { clientId: '', username: '', password: '', keepalive: 60, clean: true, subscriptions: [{ id: uid(), topic: '#', qos: 0, enabled: true }] } }),
+    ...(protocol === 'grpc' && { grpc: { reflection: true, proto: '', method: '', deadline: 0 } }),
     ...partial,
   };
 }

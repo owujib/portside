@@ -4,4 +4,6 @@ data/
 *.tmp
 .DS_Store
 release/
-build/exe/
+build/
+
+sync-data/

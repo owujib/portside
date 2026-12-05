@@ -15,7 +15,30 @@ import {
   normalizeRequest,
   walk,
 } from '@shared/model.js';
+import { forkCollection, newChangeRequest, updateFork, mergeCollections } from '@shared/review.js';
 
+// UI state (open tabs and drafts, layout, preferences). Kept in localStorage for speed and mirrored to the
+// local server (encrypted in the database), because the desktop app's port, and with it this page's
+// localStorage, can change between launches. Each key carries the time of its last change; the newer copy wins.
+const TS_KEY = '__portside_ts';
+const readTs = () => {
+  try {
+    return JSON.parse(localStorage.getItem(TS_KEY) || '{}');
+  } catch {
+    return {};
+  }
+};
+let pending = {};
+let pushTimer = null;
+const pushUi = (keepalive = false) => {
+  clearTimeout(pushTimer);
+  const set = pending;
+  pending = {};
+  if (!Object.keys(set).length) return;
+  fetch('/api/ui-state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ set }), keepalive: keepalive && JSON.stringify(set).length < 60000 }).catch(() => {
+    pending = { ...set, ...pending }; // retry with the next change
+  });
+};
 const LS = {
   get(k, d) {
     try {
@@ -26,9 +49,46 @@ const LS = {
     }
   },
   set(k, v) {
+    const t = Date.now();
     try {
       localStorage.setItem(k, JSON.stringify(v));
+      const ts = readTs();
+      ts[k] = t;
+      localStorage.setItem(TS_KEY, JSON.stringify(ts));
     } catch {}
+    pending[k] = { v, t };
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(pushUi, 500);
+  },
+  /** send queued changes now (page hide / unload) */
+  flush: () => pushUi(true),
+  /** Merge the server copy into localStorage (newer wins) and send back what only this browser has. */
+  async hydrate() {
+    let server = {};
+    try {
+      const r = await fetch('/api/ui-state');
+      if (r.ok) server = await r.json();
+    } catch {
+      return;
+    }
+    const ts = readTs();
+    for (const [k, { v, t }] of Object.entries(server)) {
+      if ((ts[k] || 0) >= t) continue;
+      try {
+        localStorage.setItem(k, JSON.stringify(v));
+        ts[k] = t;
+      } catch {}
+    }
+    for (const [k, t] of Object.entries(ts)) {
+      if (server[k] && server[k].t >= t) continue;
+      try {
+        pending[k] = { v: JSON.parse(localStorage.getItem(k)), t };
+      } catch {}
+    }
+    try {
+      localStorage.setItem(TS_KEY, JSON.stringify(ts));
+    } catch {}
+    pushUi();
   },
 };
 export { LS };
@@ -38,6 +98,27 @@ const clone = (x) => structuredClone(x);
 export const isDirty = (t) => t.saved != null && snap(t.draft) !== t.saved;
 
 const collectionDraft = (c) => ({ id: c.id, name: c.name, description: c.description || '', auth: c.auth, scripts: c.scripts || { pre: '', test: '' }, variables: c.variables || [] });
+/** The request side of a saved example: method, URL, headers, query params and body as written (variables unresolved,
+ *  so no secret values are copied into the collection). `body` stays a string, as mocks and Postman export expect. */
+const exampleRequest = (d) => {
+  const b = d.body || {};
+  const rows = (list) => (list || []).filter((r) => r.enabled !== false && r.key);
+  let body = '';
+  if (b.mode === 'raw') body = b.raw || '';
+  else if (b.mode === 'urlencoded') body = rows(b.urlencoded).map((r) => `${encodeURIComponent(r.key)}=${encodeURIComponent(r.value ?? '')}`).join('&');
+  else if (b.mode === 'formdata') body = rows(b.formdata).map((r) => `${r.key}: ${r.type === 'file' ? `<file ${r.fileName || ''}>` : r.value ?? ''}`).join('\n');
+  else if (b.mode === 'graphql') body = JSON.stringify({ query: b.graphql?.query || '', variables: b.graphql?.variables || undefined }, null, 2);
+  else if (b.mode === 'binary') body = b.binary?.fileName ? `<file ${b.binary.fileName}>` : '';
+  return {
+    method: d.method,
+    url: d.url,
+    headers: rows(d.headers).map((r) => ({ id: uid(), key: r.key, value: r.value ?? '', enabled: true })),
+    params: rows(d.params).map((r) => ({ id: uid(), key: r.key, value: r.value ?? '', enabled: true })),
+    bodyMode: b.mode || 'none',
+    rawLang: b.mode === 'raw' ? b.rawLang : undefined,
+    body,
+  };
+};
 const folderDraft = (f) => ({ id: f.id, name: f.name, description: f.description || '', auth: f.auth, scripts: f.scripts || { pre: '', test: '' } });
 
 let tabSaveTimer;
@@ -46,6 +127,7 @@ const restored = new Set();
 export const useStore = create((set, get) => ({
   ready: false,
   workspaces: [],
+  reviews: [], // change requests of this workspace's collections (shared/review.js)
   wid: null,
   collections: [],
   environments: [],
@@ -64,17 +146,78 @@ export const useStore = create((set, get) => ({
   consoleOpen: false,
   modal: null,
   toasts: [],
+  sync: null, // status of the optional sync for the current workspace (see components/SyncModal.jsx)
   expanded: LS.get('expanded', {}),
   theme: LS.get('theme', 'dark'),
 
   // ---------------- boot ----------------
   async init() {
-    const [workspaces, settings] = await Promise.all([api.workspaces(), api.settings()]);
+    await LS.hydrate();
+    // preferences read when the store was created may be stale before hydration
+    set({ sidebar: LS.get('sidebar', 'collections'), sidebarWidth: LS.get('sidebarWidth', 300), sidebarCollapsed: LS.get('sidebarCollapsed', false), expanded: LS.get('expanded', {}), theme: LS.get('theme', 'dark') });
+    const [workspaces, settings, storage] = await Promise.all([api.workspaces(), api.settings(), api.storage().catch(() => null)]);
+    set({ storage });
     const saved = LS.get('wid', null);
     const wid = workspaces.some((w) => w.id === saved) ? saved : workspaces[0].id;
     set({ workspaces, settings });
+    get().loadVaultKeys();
     await get().loadWorkspace(wid);
     set({ ready: true });
+  },
+
+  /** Sync status of the current workspace; reloads the workspace when a sync changed local data. */
+  async loadSync() {
+    const wid = get().wid;
+    if (!wid) return;
+    let st;
+    try {
+      st = await api.syncStatus(wid);
+    } catch {
+      return;
+    }
+    if (get().wid !== wid) return;
+    st.wid = wid;
+    const prev = get().sync;
+    set({ sync: st });
+    if (prev && prev.wid === wid && st.dataVersion !== prev.dataVersion) await get().reloadAfterSync();
+    else if (st.link && (!prev || prev.wid !== wid)) get().closeOrphanTabs();
+  },
+  async reloadAfterSync() {
+    const wid = get().wid;
+    get().flushTabs();
+    const st = await api.state(wid);
+    set({ collections: st.collections, environments: st.environments, globals: st.globals || { values: [] } });
+    get().closeOrphanTabs();
+    get().resyncCleanTabs();
+  },
+  /**
+   * A synced collection that is gone (deleted, or no longer shared with you) takes its open tabs with it, so nothing
+   * of it stays usable on this computer. Also run when a linked workspace opens: tabs are restored from saved UI state.
+   */
+  closeOrphanTabs() {
+    const ids = new Set(get().collections.map((c) => c.id));
+    const gone = get().tabs.filter((t) => t.collectionId && !ids.has(t.collectionId) && ['request', 'ws', 'collection', 'folder', 'example', 'runner'].includes(t.kind));
+    if (!gone.length) return;
+    get().closeTabs(gone.map((t) => t.id), true);
+    get().toast(`${gone.length} tab(s) closed: their collection is no longer available to you`);
+  },
+  async afterSync(r) {
+    await get().loadSync();
+    if (r && (r.pulled || r.merged || r.deleted || r.revoked)) await get().reloadAfterSync();
+    return r;
+  },
+  async syncNow() {
+    const r = await api.syncNow(get().wid);
+    await get().afterSync(r);
+    const parts = [r.pulled && `${r.pulled} received`, r.merged && `${r.merged} merged`, r.pushed && `${r.pushed} sent`, r.deleted && `${r.deleted} deleted`, r.revoked && `${r.revoked} removed (no longer shared with you)`, r.refused && `${r.refused} not accepted by the server`].filter(Boolean);
+    get().toast(r.conflicts ? `${r.conflicts} conflict(s) need your choice` : parts.length ? 'Synced: ' + parts.join(', ') : 'Up to date', r.conflicts ? 'error' : 'success');
+    return r;
+  },
+  async resolveConflict(kind, id, choice) {
+    const r = await api.syncResolve(get().wid, { kind, id, choice });
+    await get().loadSync();
+    await get().reloadAfterSync();
+    return r;
   },
 
   async loadWorkspace(wid) {
@@ -91,11 +234,31 @@ export const useStore = create((set, get) => ({
       globals: st.globals || { values: [] },
       mocks: st.mocks,
       monitors: st.monitors,
+      reviews: st.reviews || [],
       history,
       tabs,
       activeTabId: tabs.some((t) => t.id === tabsSaved.activeTabId) ? tabsSaved.activeTabId : tabs[0]?.id || null,
       activeEnvId: st.environments.some((e) => e.id === envId) ? envId : null,
+      sync: null,
     });
+    get().resyncCleanTabs();
+    get().loadSync();
+  },
+
+  /** Tabs restored from localStorage without unsaved edits are refreshed from the server copy
+   *  (scripts, runs or another window may have changed it since the tab was saved). */
+  resyncCleanTabs() {
+    const { environments, globals, collections } = get();
+    for (const e of environments) get().syncTab('environment', e.id, e);
+    get().syncTab('globals', 'globals', { values: globals.values || [] });
+    for (const c of collections) get().syncTab('collection', c.id, collectionDraft(c));
+    for (const t of get().tabs) {
+      if (!t.collectionId || isDirty(t) || !['request', 'folder', 'ws'].includes(t.kind)) continue;
+      const col = collections.find((c) => c.id === t.collectionId);
+      const item = col && findItem(col, t.refId);
+      if (!item) continue;
+      get().syncTab(t.kind, t.refId, t.kind === 'folder' ? folderDraft(item) : t.kind === 'ws' ? clone(item) : normalizeRequest(clone(item)));
+    }
   },
 
   persistTabs() {
@@ -130,7 +293,8 @@ export const useStore = create((set, get) => ({
     LS.set('sidebarCollapsed', false);
   },
   setSidebarCollapsed(v) {
-    LS.set('sidebarCollapsed', v);
+    // in a narrow window the sidebar is a temporary overlay: opening/closing it is not the saved preference
+    if (!window.matchMedia('(max-width: 760px)').matches) LS.set('sidebarCollapsed', v);
     set({ sidebarCollapsed: v });
   },
   setSidebarWidth(w) {
@@ -222,6 +386,11 @@ export const useStore = create((set, get) => ({
       return;
     }
     t.ws?.close?.();
+    // remember it for "Reopen closed tab" (without the response, which can be large)
+    if (t.kind !== 'runner') {
+      const { result, loading, ws, wsLog, run, ...keep } = t;
+      set((s) => ({ closedTabs: [keep, ...s.closedTabs.filter((x) => x.id !== t.id)].slice(0, 20) }));
+    }
     set((s) => {
       const i = s.tabs.findIndex((x) => x.id === id);
       const tabs = s.tabs.filter((x) => x.id !== id);
@@ -231,8 +400,28 @@ export const useStore = create((set, get) => ({
     });
     get().persistTabs();
   },
+  closedTabs: [],
+  reopenClosedTab() {
+    const [t, ...rest] = get().closedTabs;
+    if (!t) return false;
+    set({ closedTabs: rest });
+    if (get().tabs.some((x) => x.id === t.id)) return get().activateTab(t.id);
+    set((s) => ({ tabs: [...s.tabs, t], activeTabId: t.id }));
+    get().persistTabs();
+  },
   closeOtherTabs(id) {
-    for (const t of get().tabs) if (t.id !== id && !isDirty(t)) get().closeTab(t.id, true);
+    get().closeTabs(get().tabs.filter((t) => t.id !== id).map((t) => t.id));
+  },
+  /** Closes the given tabs; tabs with unsaved changes stay open unless force is set. */
+  closeTabs(ids, force = false) {
+    let kept = 0;
+    for (const id of ids) {
+      const t = get().tabs.find((x) => x.id === id);
+      if (!t) continue;
+      if (!force && isDirty(t)) kept++;
+      else get().closeTab(id, true);
+    }
+    if (kept) get().toast(`${kept} tab${kept > 1 ? 's' : ''} with unsaved changes kept open`);
   },
   moveTab(fromId, toId) {
     set((s) => {
@@ -380,6 +569,83 @@ export const useStore = create((set, get) => ({
     await api.put(get().wid, 'collections', c);
     return c;
   },
+  // ---------------- forks and change requests ----------------
+  /** A fork's original (in this workspace or another one) and the change requests made from the fork. */
+  async forkOrigin(fork) {
+    const { wid } = get();
+    const owid = fork?.forkOf?.workspaceId || wid;
+    let st = owid === wid ? { collections: get().collections, reviews: get().reviews } : null;
+    if (!st) st = await api.state(owid).catch(() => null);
+    const workspace = get().workspaces.find((w) => w.id === owid);
+    if (!st) return { wid: owid, workspace, original: null, reviews: [] };
+    return { wid: owid, workspace, original: st.collections.find((c) => c.id === fork.forkOf.collectionId) || null, reviews: (st.reviews || []).filter((r) => r.source?.collectionId === fork.id) };
+  },
+  async forkCollection(colId, { name, workspaceId } = {}) {
+    const { wid } = get();
+    const col = get().collections.find((c) => c.id === colId);
+    const fork = forkCollection(col, { workspaceId: wid, name });
+    const target = workspaceId || wid;
+    await api.put(target, 'collections', fork);
+    if (target === wid) set((s) => ({ collections: [...s.collections, fork] }));
+    else await get().loadWorkspace(target);
+    get().toast(`Forked ${col.name}: change it freely, then propose your changes from its Change requests tab`, 'success');
+    get().openCollectionTab(fork.id, 'changes');
+    return fork;
+  },
+  /** Opens a collection's tab on one of its sub-tabs (overview, changes, spec…). */
+  openCollectionTab(colId, sub) {
+    get().openItem(colId, colId);
+    const t = get().tabs.find((x) => x.kind === 'collection' && x.refId === colId);
+    if (t && sub) get().setTabUi(t.id, { tab: sub });
+  },
+  /** Proposes a fork's changes: a new change request, or the fork's open one brought up to date. */
+  async proposeChanges(forkId, { title, description }) {
+    const fork = get().collections.find((c) => c.id === forkId);
+    const origin = await get().forkOrigin(fork);
+    const author = await api.me().catch(() => null);
+    const open = origin.reviews.find((r) => r.status === 'open');
+    const fresh = newChangeRequest(fork, { title, description, author, workspaceId: get().wid });
+    const cr = open ? { ...open, title: fresh.title, description, base: fresh.base, proposed: fresh.proposed, source: fresh.source } : fresh;
+    const saved = await api.put(origin.wid, 'reviews', cr);
+    if (origin.wid === get().wid) set((s) => ({ reviews: [...s.reviews.filter((r) => r.id !== saved.id), saved] }));
+    get().toast(open ? 'Change request updated' : `Change request sent to ${fork.forkOf.name}`, 'success');
+    return saved;
+  },
+  /** Brings the original's changes into a fork (choices: { itemId: 'proposed' } to take the original's side of a conflict). */
+  async updateForkFromOriginal(forkId, choices = {}) {
+    const fork = get().collections.find((c) => c.id === forkId);
+    const { original } = await get().forkOrigin(fork);
+    if (!original) throw new Error('The original collection is not available');
+    const u = updateFork(fork, original, choices);
+    await get().mutateCollection(forkId, (c) => {
+      for (const k of Object.keys(c)) delete c[k];
+      Object.assign(c, u.fork);
+    });
+    get().toast(`${fork.name} is up to date with ${original.name}`, 'success');
+    return u;
+  },
+  async saveReview(review) {
+    const saved = await api.put(get().wid, 'reviews', review);
+    set((s) => ({ reviews: s.reviews.some((r) => r.id === saved.id) ? s.reviews.map((r) => (r.id === saved.id ? saved : r)) : [...s.reviews, saved] }));
+    return saved;
+  },
+  async deleteReview(id) {
+    await api.remove(get().wid, 'reviews', id);
+    set((s) => ({ reviews: s.reviews.filter((r) => r.id !== id) }));
+  },
+  /** Merges a change request into its collection (choices: { itemId: 'proposed' } for conflicts). */
+  async mergeChangeRequest(id, choices = {}) {
+    const r = get().reviews.find((x) => x.id === id);
+    const cur = get().collections.find((c) => c.id === r.target);
+    const m = mergeCollections(r.base, cur, r.proposed, choices);
+    await get().mutateCollection(r.target, (c) => {
+      for (const k of Object.keys(c)) delete c[k];
+      Object.assign(c, m.value);
+    });
+    await get().saveReview({ ...r, status: 'merged' });
+    get().toast(`Merged “${r.title}” into ${cur.name}`, 'success');
+  },
+
   async createCollection(name = 'New Collection', partial = {}) {
     const c = newCollection({ name, ...partial });
     set((s) => ({ collections: [...s.collections, c] }));
@@ -468,6 +734,9 @@ export const useStore = create((set, get) => ({
   exportCollection(id) {
     downloadUrl(`/api/ws/${get().wid}/export/collection/${id}`);
   },
+  exportOpenApi(id, format = 'yaml') {
+    downloadUrl(`/api/ws/${get().wid}/export/openapi/${id}?format=${format}`);
+  },
 
   async saveExample(tabId) {
     const t = get().tabs.find((x) => x.id === tabId);
@@ -487,7 +756,7 @@ export const useStore = create((set, get) => ({
       headers: r.headers.map(([key, value]) => ({ id: uid(), key, value, enabled: true })),
       body,
       previewLanguage: /json/.test(r.contentType) ? 'json' : /html/.test(r.contentType) ? 'html' : /xml/.test(r.contentType) ? 'xml' : 'text',
-      request: { method: t.draft.method, url: t.draft.url, body: t.draft.body?.raw || '' },
+      request: exampleRequest(t.draft),
     };
     await get().mutateCollection(t.collectionId, (c) => {
       const it = findItem(c, t.draft.id);
@@ -540,15 +809,20 @@ export const useStore = create((set, get) => ({
     get().syncTab('globals', 'globals', { values });
     await api.putGlobals(get().wid, values);
   },
+  async setCollectionVariables(collectionId, variables) {
+    const c = await get().mutateCollection(collectionId, (col) => (col.variables = variables));
+    get().syncTab('collection', c.id, collectionDraft(c));
+  },
   /** Create or update a variable in a scope: 'Environment' (active env), 'Collection', or 'Global'. */
   async setVariable(scope, collectionId, key, value) {
     const upsert = (arr) => {
       const out = arr.map((v) => ({ ...v }));
       const ex = out.find((v) => v.key === key);
       if (ex) {
+        if (ex.initial === undefined) ex.initial = ex.value; // only the current value changes
         ex.value = value;
         ex.enabled = true;
-      } else out.push({ id: uid(), key, value, enabled: true, type: 'default', description: '' });
+      } else out.push({ id: uid(), key, value, initial: value, enabled: true, type: 'default', description: '' });
       return out;
     };
     if (scope === 'Environment') {
@@ -559,6 +833,33 @@ export const useStore = create((set, get) => ({
       const c = await get().mutateCollection(collectionId, (col) => (col.variables = upsert(col.variables || [])));
       get().syncTab('collection', c.id, collectionDraft(c));
     } else await get().putGlobals(upsert(get().globals.values || []));
+  },
+
+  /** Opens the script that raised `err` (from a send in tab `tabId`) with the cursor on the failing line. */
+  openScriptError(err, tabId) {
+    const kind = err.event === 'test' ? 'test' : 'pre';
+    const goTo = { kind, line: err.line, column: err.column, nonce: Date.now() };
+    const t = get().tabs.find((x) => x.id === tabId);
+    if (err.sourceType === 'request' && t && (t.refId === err.sourceId || !t.collectionId)) {
+      get().activateTab(t.id);
+      return get().setTabUi(t.id, { reqTab: 'scripts', scriptTab: kind, goTo });
+    }
+    const colId = t?.collectionId;
+    if (!colId) return;
+    get().openItem(colId, err.sourceId);
+    const active = get().activeTabId;
+    const at = get().tabs.find((x) => x.id === active);
+    get().setTabUi(active, at?.kind === 'request' ? { reqTab: 'scripts', scriptTab: kind, goTo } : { tab: 'scripts', scriptTab: kind, goTo });
+  },
+
+  vaultKeys: [],
+  setVaultKeys(list) {
+    set({ vaultKeys: (list || []).filter((x) => x.enabled !== false).map((x) => x.key) });
+  },
+  async loadVaultKeys() {
+    try {
+      get().setVaultKeys(await api.vault());
+    } catch {}
   },
 
   setActiveEnv(id) {
@@ -608,7 +909,7 @@ export const useStore = create((set, get) => ({
       get().addConsole(result.console.map((c) => (c.ref === result.id ? { ...c, result: { request: result.request, response: { ...result.response, bodyBase64: undefined }, error: result.error } } : c)));
       get().refreshHistory();
     } catch (e) {
-      get().setTab(t.id, { loading: false, result: { error: { message: e.message }, tests: [], console: [], scriptErrors: [] } });
+      get().setTab(t.id, { loading: false, result: { error: { message: e.message, code: e.code }, tests: [], console: [], scriptErrors: [] } });
     }
   },
   /** After a reload, bring back the last stored response for a request tab. */
@@ -627,6 +928,28 @@ export const useStore = create((set, get) => ({
     if (t?.execId) api.cancel(t.execId);
   },
   applyChanged(changed = {}) {
+    if (changed.auth) {
+      // an OAuth 2.0 token was fetched or refreshed while sending: store it where the auth lives
+      const { collectionId, nodeId, patch } = changed.auth;
+      if (collectionId)
+        set((s) => ({
+          collections: s.collections.map((c) => {
+            if (c.id !== collectionId) return c;
+            const nc = clone(c);
+            const node = nc.id === nodeId ? nc : findItem(nc, nodeId);
+            if (node?.auth) Object.assign(node.auth, patch);
+            return nc;
+          }),
+        }));
+      set((s) => ({
+        tabs: s.tabs.map((t) => {
+          if (t.refId !== nodeId || !t.draft?.auth) return t;
+          const clean = !isDirty(t);
+          const draft = { ...t.draft, auth: { ...t.draft.auth, ...patch } };
+          return { ...t, draft, saved: clean ? snap(draft) : t.saved };
+        }),
+      }));
+    }
     if (changed.globals) {
       set({ globals: { values: changed.globals } });
       get().syncTab('globals', 'globals', { values: changed.globals });
@@ -648,10 +971,18 @@ export const useStore = create((set, get) => ({
   /** Re-read collections/environments/globals from the server without touching tabs. */
   async refreshState() {
     const st = await api.state(get().wid);
-    set({ collections: st.collections, environments: st.environments, globals: st.globals || { values: [] }, mocks: st.mocks, monitors: st.monitors });
+    set({ collections: st.collections, environments: st.environments, globals: st.globals || { values: [] }, mocks: st.mocks, monitors: st.monitors, reviews: st.reviews || [] });
     for (const e of st.environments) get().syncTab('environment', e.id, e);
     get().syncTab('globals', 'globals', { values: st.globals?.values || [] });
     for (const c of st.collections) get().syncTab('collection', c.id, collectionDraft(c));
+  },
+
+  // a newer version of a collection's spec, to merge in: the collection's API spec tab picks it up and shows what will change
+  pendingSpecUpdate: null,
+  updateFromSpec(collectionId, payload) {
+    set({ pendingSpecUpdate: { collectionId, payload } });
+    const id = get().openItem(collectionId, collectionId);
+    if (id) get().setTabUi(id, { tab: 'spec' });
   },
 
   async importData(payload) {

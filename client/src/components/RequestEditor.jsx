@@ -1,18 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { METHODS, findPath } from '@shared/model.js';
+import { METHODS, findPath, AUTO_HEADERS, USER_AGENT } from '@shared/model.js';
 import { syncParamsFromUrl, syncPathVars, urlWithParams } from '@shared/url.js';
 import { looksLikeCurl, parseCurl } from '@shared/curl.js';
 import { useStore, isDirty, LS } from '../store.js';
-import VarInput, { VarContext } from './VarInput.jsx';
+import VarInput, { VarContext, useVars } from './VarInput.jsx';
+import { validateRequest } from '@shared/validate.js';
 import KeyValueEditor from './KeyValueEditor.jsx';
 import AuthEditor from './AuthEditor.jsx';
 import BodyEditor from './BodyEditor.jsx';
 import ScriptEditor from './ScriptEditor.jsx';
+import { copyAsCurl } from '../copyRequest.js';
 import ResponsePane from './ResponsePane.jsx';
 import CodePanel from './CodePanel.jsx';
 import { DescriptionEditor } from './DocsView.jsx';
 import { SubTabs, Toggle, IconButton, Splitter, InlineEdit, methodColor, useMenu, Select, Icon } from './ui.jsx';
 import { downloadBlob } from '../api.js';
+import { NAME } from '../brand.js';
+import { RoleBanner, useCollectionRole, canRole, roleLabel } from './CollectionAccess.jsx';
 
 export function useChain(tab) {
   const col = useStore((s) => s.collections.find((c) => c.id === tab.collectionId));
@@ -111,22 +115,56 @@ export default function RequestEditor({ tab }) {
     }
   };
 
+  // Postman-style hidden headers: what Portside adds unless a header with the same name is set above
   const autoHeaders = useMemo(() => {
     const has = (n) => draft.headers.some((h) => h.enabled !== false && h.key.toLowerCase() === n);
-    const out = [];
-    const ct = { raw: { json: 'application/json', xml: 'application/xml', html: 'text/html', javascript: 'application/javascript', text: 'text/plain' }[draft.body.rawLang], urlencoded: 'application/x-www-form-urlencoded', formdata: 'multipart/form-data; boundary=<calculated>', graphql: 'application/json', binary: 'application/octet-stream' }[draft.body.mode];
-    if (ct && !has('content-type')) out.push(['Content-Type', ct]);
-    if (draft.body.mode !== 'none') out.push(['Content-Length', '<calculated when request is sent>']);
-    out.push(['Host', '<calculated when request is sent>']);
-    if (settings.autoUserAgent !== false && !has('user-agent')) out.push(['User-Agent', 'Dispatch/0.1']);
-    if (!has('accept')) out.push(['Accept', '*/*']);
-    if (!has('accept-encoding')) out.push(['Accept-Encoding', 'gzip, deflate, br']);
-    if (settings.sendNoCacheHeader !== false && !has('cache-control')) out.push(['Cache-Control', 'no-cache']);
-    return out;
-  }, [draft.headers, draft.body.mode, draft.body.rawLang, settings]);
+    const ct = { raw: { json: 'application/json', xml: 'application/xml', html: 'text/html', javascript: 'application/javascript', text: 'text/plain' }[draft.body.rawLang], urlencoded: 'application/x-www-form-urlencoded', formdata: 'multipart/form-data; boundary=<calculated when request is sent>', graphql: 'application/json', binary: 'application/octet-stream' }[draft.body.mode];
+    const values = {
+      'Content-Type': ct,
+      'Content-Length': draft.body.mode !== 'none' ? '<calculated when request is sent>' : null,
+      Host: '<calculated when request is sent>',
+      'User-Agent': settings.autoUserAgent !== false ? USER_AGENT : null,
+      Accept: '*/*',
+      'Accept-Encoding': 'gzip, deflate, br',
+      'Cache-Control': settings.sendNoCacheHeader !== false ? 'no-cache' : null,
+    };
+    const off = new Set(draft.disabledAutoHeaders || []);
+    return AUTO_HEADERS.filter((h) => values[h.key] && !has(h.key.toLowerCase())).map((h) => ({ ...h, value: values[h.key], checked: h.locked || !off.has(h.key.toLowerCase()) }));
+  }, [draft.headers, draft.body.mode, draft.body.rawLang, draft.disabledAutoHeaders, settings]);
+  const [showAuto, setShowAuto] = useState(() => LS.get('showAutoHeaders', false));
 
   const enabledCount = (arr) => arr.filter((x) => x.enabled !== false && x.key).length;
-  const sendNow = () => send(tab.id);
+  const vars = useVars(tab.collectionId);
+  // variables that pre-request scripts set when sending (this request's, its folders', its collection's) count as defined
+  const scriptVars = useMemo(() => {
+    const names = new Set();
+    for (const src of [draft.scripts?.pre, ...chain.map((n) => n.scripts?.pre)]) for (const m of String(src || '').matchAll(/\.set\(\s*['"`]([^'"`]+)['"`]/g)) names.add(m[1]);
+    return names;
+  }, [draft.scripts?.pre, chain]);
+  const issues = useMemo(() => validateRequest(draft, (n) => !!vars.lookup(n) || scriptVars.has(n)), [draft, vars, scriptVars]);
+  const [attempted, setAttempted] = useState(false);
+  const shownIssues = issues.filter((i) => attempted || !(i.field === 'url' && i.level === 'error' && !String(draft.url).trim()));
+  const role = useCollectionRole(tab.collectionId);
+  const canSend = canRole(role, 'send');
+  const canSave = canRole(role, 'edit');
+  const sendNow = () => {
+    if (!canSend) return useStore.getState().toast('You are a Viewer of this collection: you can read its requests but not send them', 'error');
+    setAttempted(true);
+    if (issues.some((i) => i.level === 'error')) return;
+    send(tab.id);
+  };
+  // Ctrl/Cmd+Enter (shortcuts.js) goes through the same checks as the Send button
+  const sendRef = useRef(sendNow);
+  sendRef.current = sendNow;
+  useEffect(() => {
+    const onSend = (e) => {
+      if (e.detail?.tabId !== tab.id) return;
+      e.detail.handled = true;
+      sendRef.current();
+    };
+    window.addEventListener('portside:send', onSend);
+    return () => window.removeEventListener('portside:send', onSend);
+  }, [tab.id]);
   const keyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -149,7 +187,7 @@ export default function RequestEditor({ tab }) {
             right={
               <div className="row gap">
                 <div className="split-btn">
-                <button className="btn btn-sm btn-secondary" onClick={() => saveTab(tab.id)} title="Save (Ctrl+S)">
+                <button className="btn btn-sm btn-secondary" disabled={!canSave} onClick={() => saveTab(tab.id)} title={canSave ? 'Save (Ctrl+S)' : `${roleLabel(role)}s cannot change this collection`}>
                   <Icon name="save" size={13} /> Save
                 </button>
                 <button
@@ -190,7 +228,7 @@ export default function RequestEditor({ tab }) {
               </button>
             ) : (
               <div className="split-btn">
-                <button className="btn btn-send" onClick={sendNow} title="Send (Ctrl+Enter)">
+                <button className="btn btn-send" disabled={!canSend} onClick={sendNow} title={canSend ? 'Send (Ctrl+Enter)' : 'Viewers cannot send requests of this collection'}>
                   Send
                 </button>
                 <button
@@ -198,6 +236,8 @@ export default function RequestEditor({ tab }) {
                   aria-label="More send options"
                   onClick={(e) =>
                     openMenu(e.currentTarget, [
+                      { label: 'Copy as cURL', hint: 'Ctrl+Shift+C', onClick: () => copyAsCurl(tab.draft, tab.collectionId) },
+                      { divider: true },
                       {
                         label: 'Send and Download',
                         onClick: async () => {
@@ -218,6 +258,23 @@ export default function RequestEditor({ tab }) {
               </div>
             )}
           </div>
+          <RoleBanner collectionId={tab.collectionId} name={chain[0]?.name} />
+          {shownIssues.length > 0 && (
+            <ul className="req-issues" aria-live="polite">
+              {shownIssues.slice(0, 3).map((x, n) => (
+                <li key={n} className={x.level}>
+                  <Icon name={x.level === 'error' ? 'alert' : 'info'} size={12} />
+                  <span>{x.message}</span>
+                  {x.field !== 'url' && (
+                    <button className="link-btn" onClick={() => setTabUi(tab.id, { reqTab: x.field === 'headers' ? 'headers' : x.field === 'body' ? 'body' : 'params' })}>
+                      Open {x.field}
+                    </button>
+                  )}
+                </li>
+              ))}
+              {shownIssues.length > 3 && <li className="more">+{shownIssues.length - 3} more</li>}
+            </ul>
+          )}
 
           <div className="req-resp" style={{ gridTemplateRows: `minmax(120px, ${fraction}fr) 6px minmax(120px, ${1 - fraction}fr)` }}>
             <div className="req-tabs">
@@ -227,7 +284,7 @@ export default function RequestEditor({ tab }) {
                 tabs={[
                   { id: 'params', label: 'Params', badge: enabledCount(draft.params) || null },
                   { id: 'auth', label: 'Authorization', dot: draft.auth?.type !== 'inherit' && draft.auth?.type !== 'noauth' },
-                  { id: 'headers', label: 'Headers', badge: enabledCount(draft.headers) + autoHeaders.length },
+                  { id: 'headers', label: 'Headers', badge: enabledCount(draft.headers) + autoHeaders.filter((h) => h.checked).length },
                   { id: 'body', label: 'Body', dot: draft.body.mode !== 'none' },
                   { id: 'scripts', label: 'Scripts', dot: !!(draft.scripts.pre || draft.scripts.test) },
                   { id: 'settings', label: 'Settings' },
@@ -253,26 +310,40 @@ export default function RequestEditor({ tab }) {
                 {reqTab === 'auth' && <AuthEditor auth={draft.auth} chain={chain} onChange={(a) => update((d) => void (d.auth = a))} />}
                 {reqTab === 'headers' && (
                   <>
-                    <KeyValueEditor title="Headers" rows={draft.headers} onChange={(rows) => update((d) => void (d.headers = rows))} />
-                    <details className="auto-headers">
-                      <summary>{autoHeaders.length} auto-generated headers (override by adding the same key above)</summary>
-                      <table className="data-table">
-                        <tbody>
-                          {autoHeaders.map(([k, v]) => (
-                            <tr key={k}>
-                              <td className="mono">{k}</td>
-                              <td className="mono dim">{v}</td>
-                            </tr>
-                          ))}
-                          {draft.auth?.type !== 'noauth' && (
-                            <tr>
-                              <td className="mono">Authorization / auth params</td>
-                              <td className="dim">from the Authorization tab</td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </details>
+                    <KeyValueEditor
+                      title="Headers"
+                      titleExtra={
+                        <button
+                          className="link-btn auto-toggle"
+                          onClick={() => {
+                            LS.set('showAutoHeaders', !showAuto);
+                            setShowAuto(!showAuto);
+                          }}
+                          title={showAuto ? 'Hide auto-generated headers' : 'Show auto-generated headers'}
+                        >
+                          <Icon name={showAuto ? 'eyeOff' : 'eye'} size={13} /> {showAuto ? 'Hide auto-generated headers' : `${autoHeaders.length} hidden`}
+                        </button>
+                      }
+                      prefixRows={
+                        showAuto
+                          ? autoHeaders.map((h) => ({
+                              ...h,
+                              description: h.locked ? `Calculated by ${NAME}` : `Added by ${NAME}`,
+                              onToggle: (on) =>
+                                update((d) => {
+                                  const k = h.key.toLowerCase();
+                                  const set = new Set(d.disabledAutoHeaders || []);
+                                  if (on) set.delete(k);
+                                  else set.add(k);
+                                  d.disabledAutoHeaders = [...set];
+                                }),
+                            }))
+                          : []
+                      }
+                      rows={draft.headers}
+                      onChange={(rows) => update((d) => void (d.headers = rows))}
+                    />
+                    {draft.auth?.type && draft.auth.type !== 'noauth' && <div className="hint pad">Authorization headers or params from the Authorization tab are added when the request is sent.</div>}
                   </>
                 )}
                 {reqTab === 'body' && <BodyEditor tab={tab} draft={draft} update={update} />}
@@ -292,6 +363,9 @@ export default function RequestEditor({ tab }) {
                       kind={ui.scriptTab || 'pre'}
                       value={draft.scripts[ui.scriptTab || 'pre']}
                       onChange={(v) => update((d) => void (d.scripts[ui.scriptTab || 'pre'] = v))}
+                      collectionId={tab.collectionId}
+                      goTo={ui.goTo?.kind === (ui.scriptTab || 'pre') ? ui.goTo : null}
+                      onGoToDone={() => setTabUi(tab.id, { goTo: null })}
                     />
                   </div>
                 )}
@@ -323,49 +397,67 @@ export default function RequestEditor({ tab }) {
   );
 }
 
+const TLS_PROTOCOLS = ['TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3'];
+const SETTING_TOGGLES = [
+  ['verifySSL', 'Enable SSL certificate verification', 'Verify SSL certificates when sending a request. Verification failures will result in the request being aborted.', true],
+  ['followRedirects', 'Automatically follow redirects', 'Follow HTTP 3xx responses as redirects.', true],
+  ['followOriginalMethod', 'Follow original HTTP Method', 'Redirect with the original HTTP method instead of the default behavior of redirecting with GET.', false],
+  ['followAuthHeader', 'Follow Authorization header', 'Retain authorization header when a redirect happens to a different hostname.', false],
+  ['removeRefererOnRedirect', 'Remove referer header on redirect', 'Remove the referer header when a redirect happens.', false],
+  ['encodeUrl', 'Encode URL automatically', "Encode the URL's path and query parameters. Turn off to send the URL exactly as typed.", true],
+  ['disableCookies', 'Disable cookie jar', 'Prevent cookies used in this request from being stored in the cookie jar. Existing cookies in the cookie jar will not be added as headers for this request.', false],
+];
+
 function RequestSettings({ settings, onChange }) {
   const set = (k, v) => onChange({ ...settings, [k]: v });
+  const on = (k, def) => (settings[k] === undefined ? def : !!settings[k]);
+  const disabled = settings.disabledTlsProtocols || [];
   return (
     <div className="settings-list">
-      <div className="setting">
-        <div>
-          <div className="setting-title">Enable SSL certificate verification</div>
-          <div className="hint">Verify SSL certificates when sending a request. Turn off for self-signed certificates.</div>
+      {SETTING_TOGGLES.map(([k, title, hint, def]) => (
+        <div className="setting" key={k}>
+          <div>
+            <div className="setting-title">{title}</div>
+            <div className="hint">{hint}</div>
+          </div>
+          <Toggle checked={on(k, def)} onChange={(v) => set(k, v)} />
         </div>
-        <Toggle checked={settings.verifySSL !== false} onChange={(v) => set('verifySSL', v)} />
-      </div>
-      <div className="setting">
-        <div>
-          <div className="setting-title">Automatically follow redirects</div>
-          <div className="hint">Follow HTTP 3xx responses as redirects.</div>
-        </div>
-        <Toggle checked={settings.followRedirects !== false} onChange={(v) => set('followRedirects', v)} />
-      </div>
+      ))}
       <div className="setting">
         <div>
           <div className="setting-title">Maximum number of redirects</div>
+          <div className="hint">Set a cap on the maximum number of redirects to follow.</div>
         </div>
-        <input className="input num" type="number" min={0} value={settings.maxRedirects ?? 10} onChange={(e) => set('maxRedirects', Number(e.target.value))} />
+        <input className="input num" type="number" min={0} value={settings.maxRedirects ?? 10} onChange={(e) => set('maxRedirects', Math.max(0, Number(e.target.value) || 0))} />
       </div>
       <div className="setting">
         <div>
-          <div className="setting-title">Remove Authorization header on cross-host redirect</div>
+          <div className="setting-title">TLS protocols disabled during handshake</div>
+          <div className="hint">Specify the SSL and TLS protocol versions to be disabled during handshake. All other protocols will be enabled.</div>
         </div>
-        <Toggle checked={!!settings.stripAuthOnRedirect} onChange={(v) => set('stripAuthOnRedirect', v)} />
+        <div className="setting-checks">
+          {TLS_PROTOCOLS.map((p) => (
+            <label key={p} className="radio">
+              <input type="checkbox" checked={disabled.includes(p)} onChange={(e) => set('disabledTlsProtocols', e.target.checked ? [...disabled, p] : disabled.filter((x) => x !== p))} />
+              {p}
+            </label>
+          ))}
+        </div>
       </div>
+      {disabled.length === TLS_PROTOCOLS.length && <div className="field-error">All TLS versions are disabled; HTTPS requests will fail.</div>}
       <div className="setting">
         <div>
-          <div className="setting-title">Disable cookie jar</div>
-          <div className="hint">Don't send or store cookies for this request.</div>
+          <div className="setting-title">Cipher suite selection</div>
+          <div className="hint">Order of cipher suites that the SSL server profile uses to establish a secure connection (OpenSSL format, colon-separated). Leave empty for the default.</div>
         </div>
-        <Toggle checked={!!settings.disableCookies} onChange={(v) => set('disableCookies', v)} />
+        <input className="input" style={{ width: 260 }} placeholder="e.g. ECDHE-RSA-AES128-GCM-SHA256:..." value={settings.ciphers || ''} onChange={(e) => set('ciphers', e.target.value)} />
       </div>
       <div className="setting">
         <div>
           <div className="setting-title">Request timeout (ms)</div>
           <div className="hint">0 uses the global setting.</div>
         </div>
-        <input className="input num" type="number" min={0} value={settings.timeout ?? 0} onChange={(e) => set('timeout', Number(e.target.value))} />
+        <input className="input num" type="number" min={0} value={settings.timeout ?? 0} onChange={(e) => set('timeout', Math.max(0, Number(e.target.value) || 0))} />
       </div>
     </div>
   );

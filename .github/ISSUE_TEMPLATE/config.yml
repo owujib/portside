@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/owujib/portside/discussions
+    about: Ask how to do something, or share what you've built.
+  - name: Documentation
+    url: https://owujib.github.io/portside/docs/
+    about: User guide, video course and self-hosting guide.

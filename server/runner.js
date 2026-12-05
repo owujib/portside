@@ -1,7 +1,8 @@
 // Collection runner (used by the UI runner, monitors and the CLI).
 import { findItem, findPath, flattenRequests } from '../shared/model.js';
 import { createScopes } from './sandbox.js';
-import { executeRequest } from './executor.js';
+import { snapshotValues, persistChanged } from '../shared/variables.js';
+import { executeRequest, applyAuthUpdate } from './executor.js';
 
 const sleep = (ms, signal) =>
   new Promise((r) => {
@@ -36,6 +37,7 @@ export async function runCollection(opts, emit = () => {}, signal) {
   const globals = structuredClone(ws.globals.values || []);
   const colVars = structuredClone(col.variables || []);
   const envVals = structuredClone(env?.values || []);
+  const snaps = [globals, colVars, envVals].map((v) => [v, snapshotValues(v)]);
   const local = [];
   const data = Array.isArray(opts.data) ? opts.data : [];
   const iterations = Math.max(1, Number(opts.iterations) || (data.length || 1));
@@ -80,6 +82,7 @@ export async function runCollection(opts, emit = () => {}, signal) {
         info: { iteration: it, iterationCount: iterations },
         signal,
       });
+      if (r.authUpdate) applyAuthUpdate(col, r.authUpdate); // later requests reuse the new token
       summary.requests++;
       if (r.error) summary.failedRequests++;
       for (const t of r.tests) {
@@ -132,6 +135,7 @@ export async function runCollection(opts, emit = () => {}, signal) {
   summary.aborted = !!signal?.aborted;
 
   if (persist && typeof opts.collection !== 'object') {
+    if (store.settings.persistVariables) for (const [vals, snap] of snaps) persistChanged(vals, snap);
     ws.globals.values = globals;
     if (env) {
       env.values = envVals;

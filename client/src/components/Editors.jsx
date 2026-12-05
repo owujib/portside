@@ -1,15 +1,19 @@
 import React from 'react';
 import { findPath, flattenRequests } from '@shared/model.js';
 import { useStore, isDirty } from '../store.js';
-import { downloadUrl } from '../api.js';
+import { downloadUrl, api } from '../api.js';
 import { VarContext } from './VarInput.jsx';
 import VarInput from './VarInput.jsx';
 import KeyValueEditor from './KeyValueEditor.jsx';
+import VariablesTable from './VariablesTable.jsx';
 import AuthEditor from './AuthEditor.jsx';
 import ScriptEditor from './ScriptEditor.jsx';
 import CodeEditor from './CodeEditor.jsx';
 import DocsView, { DescriptionEditor } from './DocsView.jsx';
 import { SubTabs, Select, Toggle, MethodBadge, InlineEdit, fmtMs, statusClass } from './ui.jsx';
+import ApiSpecTab from './ApiSpecTab.jsx';
+import ChangeRequestsTab from './Reviews.jsx';
+import CollectionAccess, { RoleBanner, useCollectionRole, canRole, roleLabel } from './CollectionAccess.jsx';
 
 function Header({ tab, title, onRename, actions }) {
   const [editing, setEditing] = React.useState(false);
@@ -51,6 +55,8 @@ export function CollectionEditor({ tab }) {
   const chain = React.useMemo(() => (col && !isCol ? (findPath(col, tab.refId) || []).slice(0, -1) : []), [col, tab.refId, isCol]);
   const node = col && (isCol ? col : findPath(col, tab.refId)?.at(-1));
   const count = node ? flattenRequests(node).length : 0;
+  const role = useCollectionRole(tab.collectionId);
+  const openReviews = useStore((s) => s.reviews.filter((r) => r.target === tab.collectionId && r.status === 'open').length);
 
   return (
     <VarContext.Provider value={{ collectionId: tab.collectionId }}>
@@ -61,10 +67,10 @@ export function CollectionEditor({ tab }) {
           onRename={(v) => update((x) => void (x.name = v))}
           actions={
             <>
-              <button className="btn btn-sm" onClick={() => openRunner(tab.collectionId, isCol ? null : tab.refId)}>
+              <button className="btn btn-sm" disabled={!canRole(role, 'send')} title={canRole(role, 'send') ? undefined : 'Viewers cannot run collections'} onClick={() => openRunner(tab.collectionId, isCol ? null : tab.refId)}>
                 Run
               </button>
-              <button className="btn btn-sm" onClick={() => saveTab(tab.id)}>
+              <button className="btn btn-sm" disabled={!canRole(role, 'edit')} title={canRole(role, 'edit') ? undefined : `${roleLabel(role)}s cannot change this collection`} onClick={() => saveTab(tab.id)}>
                 Save
               </button>
             </>
@@ -79,9 +85,16 @@ export function CollectionEditor({ tab }) {
             { id: 'auth', label: 'Authorization', dot: d.auth && !['inherit', 'noauth'].includes(d.auth.type) },
             { id: 'scripts', label: 'Scripts', dot: !!(d.scripts?.pre || d.scripts?.test) },
             isCol && { id: 'variables', label: 'Variables', badge: d.variables?.length || null },
+            isCol && { id: 'runs', label: 'Runs' },
+            isCol && { id: 'spec', label: 'API spec', dot: !!(col?.apiSpec && col.apiSpec.validate !== false) },
+            isCol && { id: 'access', label: 'Access' },
+            isCol && { id: 'changes', label: 'Change requests', badge: openReviews || null, dot: !!col?.forkOf && !openReviews },
           ]}
         />
+        <RoleBanner collectionId={tab.collectionId} name={col?.name} />
         <div className="entity-body">
+          {t === 'access' && isCol && <CollectionAccess collectionId={tab.collectionId} />}
+          {t === 'changes' && isCol && <ChangeRequestsTab collectionId={tab.collectionId} />}
           {t === 'overview' && (
             <div className="overview">
               <div className="hint">
@@ -109,13 +122,22 @@ export function CollectionEditor({ tab }) {
                 ]}
               />
               <p className="hint">Runs for every request in this {isCol ? 'collection' : 'folder'} (before the request-level script).</p>
-              <ScriptEditor key={ui.scriptTab || 'pre'} kind={ui.scriptTab || 'pre'} value={d.scripts?.[ui.scriptTab || 'pre'] || ''} onChange={(v) => update((x) => void (x.scripts = { ...x.scripts, [ui.scriptTab || 'pre']: v }))} />
+              <ScriptEditor
+                key={ui.scriptTab || 'pre'}
+                kind={ui.scriptTab || 'pre'}
+                value={d.scripts?.[ui.scriptTab || 'pre'] || ''}
+                onChange={(v) => update((x) => void (x.scripts = { ...x.scripts, [ui.scriptTab || 'pre']: v }))}
+                collectionId={tab.collectionId}
+                goTo={ui.goTo?.kind === (ui.scriptTab || 'pre') ? ui.goTo : null}
+                onGoToDone={() => setTabUi(tab.id, { goTo: null })}
+              />
             </div>
           )}
+          {t === 'runs' && <RunsTab collectionId={tab.collectionId} />}
+          {t === 'spec' && isCol && <ApiSpecTab collectionId={tab.collectionId} />}
           {t === 'variables' && (
             <>
-              <p className="hint">Collection variables are available to every request in this collection. Reference them as {'{{name}}'}.</p>
-              <KeyValueEditor rows={d.variables} onChange={(rows) => update((x) => void (x.variables = rows))} keyPlaceholder="Variable" valuePlaceholder="Value" />
+              <CollectionVars rows={d.variables || []} onChange={(rows) => update((x) => void (x.variables = rows))} />
             </>
           )}
         </div>
@@ -124,18 +146,60 @@ export function CollectionEditor({ tab }) {
   );
 }
 
+function CollectionVars({ rows, onChange }) {
+  const activeEnv = useStore((s) => s.environments.find((e) => e.id === s.activeEnvId));
+  const globals = useStore((s) => s.globals);
+  const scopeNote = (k) =>
+    activeEnv && hasKey(activeEnv.values, k)
+      ? { text: `overridden by ${activeEnv.name}`, tone: 'warn', title: `The active environment "${activeEnv.name}" also defines ${k}; its value is used instead.` }
+      : hasKey(globals?.values, k)
+        ? { text: 'overrides global', title: `A global variable named ${k} exists; this collection's value takes priority.` }
+        : null;
+  return (
+    <>
+      <div className="row gap wrap">
+        <p className="hint">Collection variables are available to every request in this collection. Reference them as {'{{name}}'}.</p>
+        <div className="spacer" />
+        <PrecedenceHint current="Collection" />
+      </div>
+      <VariablesTable rows={rows} onChange={onChange} scopeNote={scopeNote} />
+    </>
+  );
+}
+
 // ---------------- environment & globals ----------------
+const hasKey = (vals, k) => (vals || []).some((v) => v.key === k && v.enabled !== false);
+
+function PrecedenceHint({ current }) {
+  const order = ['Local', 'Data', 'Environment', 'Collection', 'Global'];
+  return (
+    <div className="precedence" title="When the same name exists in more than one scope, the scope furthest left wins.">
+      <span className="hint small">Resolution order</span>
+      {order.map((o, i) => (
+        <React.Fragment key={o}>
+          {i > 0 && <span className="precedence-sep">›</span>}
+          <span className={`precedence-step ${o === current ? 'on' : ''}`}>{o}</span>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
 export function EnvironmentEditor({ tab }) {
   const updateDraft = useStore((s) => s.updateDraft);
   const saveTab = useStore((s) => s.saveTab);
   const wid = useStore((s) => s.wid);
   const activeEnvId = useStore((s) => s.activeEnvId);
   const setActiveEnv = useStore((s) => s.setActiveEnv);
+  const activeEnv = useStore((s) => s.environments.find((e) => e.id === s.activeEnvId));
+  const globals = useStore((s) => s.globals);
   const isGlobals = tab.kind === 'globals';
+  const isActive = !isGlobals && activeEnvId === tab.refId;
   const update = (fn) => updateDraft(tab.id, fn);
-  const [q, setQ] = React.useState('');
-  const rows = tab.draft.values;
-  const filtered = q ? rows.filter((r) => r.key.toLowerCase().includes(q.toLowerCase())) : rows;
+  const scopeNote = (k) => {
+    if (isGlobals) return activeEnv && hasKey(activeEnv.values, k) ? { text: `overridden by ${activeEnv.name}`, tone: 'warn', title: `The active environment "${activeEnv.name}" also defines ${k}; its value is used instead.` } : null;
+    return hasKey(globals?.values, k) ? { text: 'overrides global', title: `A global variable named ${k} exists; this environment's value takes priority${isActive ? '' : ' when the environment is active'}.` } : null;
+  };
   return (
     <div className="entity-editor">
       <Header
@@ -145,11 +209,11 @@ export function EnvironmentEditor({ tab }) {
         actions={
           <>
             {!isGlobals && (
-              <button className="btn btn-sm" onClick={() => setActiveEnv(activeEnvId === tab.refId ? null : tab.refId)}>
-                {activeEnvId === tab.refId ? 'Active ✓' : 'Set active'}
+              <button className={`btn btn-sm ${isActive ? 'btn-active' : ''}`} onClick={() => setActiveEnv(isActive ? null : tab.refId)} title={isActive ? 'Click to deactivate' : 'Use this environment when sending requests'}>
+                {isActive ? 'Active ✓' : 'Set active'}
               </button>
             )}
-            <button className="btn btn-sm" onClick={() => downloadUrl(isGlobals ? `/api/ws/${wid}/export/globals` : `/api/ws/${wid}/export/environment/${tab.refId}`)}>
+            <button className="btn btn-sm" title="Exports initial values (Postman format)" onClick={() => downloadUrl(isGlobals ? `/api/ws/${wid}/export/globals` : `/api/ws/${wid}/export/environment/${tab.refId}`)}>
               Export
             </button>
             <button className="btn btn-sm btn-primary" onClick={() => saveTab(tab.id)}>
@@ -159,27 +223,15 @@ export function EnvironmentEditor({ tab }) {
         }
       />
       <div className="entity-body">
-        <div className="row gap">
-          <p className="hint">{isGlobals ? 'Global variables are available across all collections and environments in this workspace.' : 'Variables in the active environment override collection and global variables.'}</p>
+        <div className="row gap wrap">
+          <p className="hint">
+            {isGlobals ? 'Global variables are available across all collections and environments in this workspace.' : isActive ? 'This is the active environment: its variables are used when you send requests.' : 'Set this environment active to use its variables when sending requests.'}
+          </p>
           <div className="spacer" />
-          <input className="input small" placeholder="Filter variables" value={q} onChange={(e) => setQ(e.target.value)} />
+          <PrecedenceHint current={isGlobals ? 'Global' : 'Environment'} />
         </div>
-        <KeyValueEditor
-          rows={filtered}
-          secrets
-          noDescription
-          keyPlaceholder="Variable"
-          valuePlaceholder="Value"
-          onChange={(next) =>
-            update((x) => {
-              if (!q) x.values = next;
-              else {
-                const ids = new Set(filtered.map((r) => r.id));
-                x.values = [...x.values.filter((r) => !ids.has(r.id)), ...next];
-              }
-            })
-          }
-        />
+        <VariablesTable rows={tab.draft.values} scopeNote={scopeNote} onChange={(next) => update((x) => void (x.values = next))} />
+        <p className="hint small">Secret values are encrypted on disk and masked on screen. Export and sync use initial values only; current values stay on this device.</p>
       </div>
     </div>
   );
@@ -214,13 +266,27 @@ export function ExampleEditor({ tab }) {
             <input className="input" value={d.status || ''} onChange={(e) => update((x) => void (x.status = e.target.value))} />
           </label>
         </div>
-        <SubTabs value={ui.tab || 'body'} onChange={(v) => setTabUi(tab.id, { tab: v })} tabs={[{ id: 'body', label: 'Body' }, { id: 'headers', label: 'Headers', badge: d.headers?.length || null }]} />
+        <SubTabs
+          value={ui.tab || 'body'}
+          onChange={(v) => setTabUi(tab.id, { tab: v })}
+          tabs={[
+            { id: 'body', label: 'Response body' },
+            { id: 'headers', label: 'Response headers', badge: d.headers?.length || null },
+            ...(d.request
+              ? [
+                  { id: 'reqBody', label: 'Request body' },
+                  { id: 'reqHeaders', label: 'Request headers', badge: d.request.headers?.length || null },
+                  { id: 'reqParams', label: 'Request params', badge: d.request.params?.length || null },
+                ]
+              : []),
+          ]}
+        />
         <div className="example-body">
-          {(ui.tab || 'body') === 'body' ? (
-            <CodeEditor value={d.body} onChange={(v) => update((x) => void (x.body = v))} lang={d.previewLanguage === 'json' ? 'json' : d.previewLanguage === 'html' ? 'html' : d.previewLanguage === 'xml' ? 'xml' : 'text'} />
-          ) : (
-            <KeyValueEditor rows={d.headers || []} onChange={(rows) => update((x) => void (x.headers = rows))} noDescription />
-          )}
+          {(ui.tab || 'body') === 'body' && <CodeEditor value={d.body} onChange={(v) => update((x) => void (x.body = v))} lang={d.previewLanguage === 'json' ? 'json' : d.previewLanguage === 'html' ? 'html' : d.previewLanguage === 'xml' ? 'xml' : 'text'} />}
+          {ui.tab === 'headers' && <KeyValueEditor rows={d.headers || []} onChange={(rows) => update((x) => void (x.headers = rows))} noDescription />}
+          {ui.tab === 'reqBody' && d.request && <CodeEditor value={d.request.body || ''} onChange={(v) => update((x) => void (x.request.body = v))} lang={['json', 'xml', 'html'].includes(d.request.rawLang) ? d.request.rawLang : /^\s*[[{]/.test(d.request.body || '') ? 'json' : 'text'} />}
+          {ui.tab === 'reqHeaders' && d.request && <KeyValueEditor rows={d.request.headers || []} onChange={(rows) => update((x) => void (x.request.headers = rows))} noDescription />}
+          {ui.tab === 'reqParams' && d.request && <KeyValueEditor rows={d.request.params || []} onChange={(rows) => update((x) => void (x.request.params = rows))} noDescription />}
         </div>
       </div>
     </div>
@@ -393,6 +459,105 @@ export function MonitorEditor({ tab }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+// ---------------- collection run history (Postman's "Runs" tab) ----------------
+function RunsTab({ collectionId }) {
+  const wid = useStore((s) => s.wid);
+  const openRunner = useStore((s) => s.openRunner);
+  const [runs, setRuns] = React.useState(null);
+  const [open, setOpen] = React.useState(null); // { id, results }
+  const load = React.useCallback(() => api.runs(wid, collectionId).then(setRuns).catch(() => setRuns([])), [wid, collectionId]);
+  React.useEffect(() => {
+    load();
+  }, [load]);
+  if (!runs) return <div className="hint pad">Loading runs…</div>;
+  if (!runs.length)
+    return (
+      <div className="runs-empty">
+        <div className="err-title">No runs yet</div>
+        <p className="hint">Runs of this collection or its folders appear here with their test results.</p>
+        <button className="btn btn-sm btn-primary" onClick={() => openRunner(collectionId, null)}>
+          Run collection
+        </button>
+      </div>
+    );
+  const toggle = async (r) => {
+    if (open?.id === r.id) return setOpen(null);
+    const full = await api.getRun(wid, r.id);
+    setOpen({ id: r.id, results: full.results || [] });
+  };
+  return (
+    <div className="runs">
+      <div className="row gap">
+        <span className="hint">{runs.length} recent run{runs.length === 1 ? '' : 's'} (last 50 kept)</span>
+        <div className="spacer" />
+        <button className="btn btn-sm btn-ghost" onClick={load}>
+          Refresh
+        </button>
+        <button className="btn btn-sm btn-danger-ghost" onClick={() => api.clearRuns(wid, collectionId).then(load)}>
+          Clear history
+        </button>
+      </div>
+      <table className="data-table runs-table">
+        <thead>
+          <tr>
+            <th>Started</th>
+            <th>Source</th>
+            <th>Environment</th>
+            <th>Iterations</th>
+            <th>Duration</th>
+            <th>Requests</th>
+            <th>Tests</th>
+            <th>Avg. response</th>
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map((r) => (
+            <React.Fragment key={r.id}>
+              <tr className={`clickable ${open?.id === r.id ? 'active' : ''}`} onClick={() => toggle(r)}>
+                <td>{new Date(r.startedAt).toLocaleString()}</td>
+                <td>{r.folder ? `Folder: ${r.folder}` : 'Collection'}</td>
+                <td>{r.environment || <span className="dim">No environment</span>}</td>
+                <td>{r.iterations}</td>
+                <td>{fmtMs(r.duration)}</td>
+                <td>
+                  {r.requests}
+                  {r.failedRequests ? <span className="bad"> ({r.failedRequests} failed)</span> : null}
+                </td>
+                <td>
+                  <span className="good">{r.tests?.passed || 0} passed</span>
+                  {r.tests?.failed ? <span className="bad"> · {r.tests.failed} failed</span> : null}
+                  {r.aborted && <span className="dim"> · stopped</span>}
+                </td>
+                <td>{fmtMs(r.avgResponseTime)}</td>
+              </tr>
+              {open?.id === r.id && (
+                <tr className="run-detail">
+                  <td colSpan={8}>
+                    {open.results.map((x, i) => (
+                      <div key={i} className="run-result">
+                        <MethodBadge method={x.method || 'GET'} />
+                        <span className="run-name">{x.name}</span>
+                        <span className={statusClass(x.status)}>{x.status ?? (x.error ? 'Error' : '')}</span>
+                        <span className="dim">{fmtMs(x.time)}</span>
+                        {(x.tests || []).map((tt, j) => (
+                          <span key={j} className={tt.skipped ? 'dim' : tt.passed ? 'good' : 'bad'} title={tt.error || ''}>
+                            {tt.skipped ? '○' : tt.passed ? '✓' : '✗'} {tt.name}
+                          </span>
+                        ))}
+                        {x.error && <span className="bad">{typeof x.error === 'string' ? x.error : x.error.message}</span>}
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              )}
+            </React.Fragment>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

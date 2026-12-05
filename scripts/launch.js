@@ -14,9 +14,9 @@ const url = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST === '127.0.0.1' ? 
 const npm = 'npm'; // run through the shell on Windows (npm is a .cmd there)
 const log = (m) => console.log(`\x1b[38;5;209m▸\x1b[0m ${m}`);
 
-const [major] = process.versions.node.split('.').map(Number);
-if (major < 20) {
-  console.error(`Dispatch needs Node.js 20 or newer (you have ${process.versions.node}). Get it from https://nodejs.org`);
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 13)) {
+  console.error(`Portside needs Node.js 22.13 or newer (you have ${process.versions.node}). Get it from https://nodejs.org`);
   process.exit(1);
 }
 
@@ -60,7 +60,7 @@ const portFree = () =>
   });
 
 function openBrowser() {
-  if (process.argv.includes('--no-open') || process.env.DISPATCH_NO_OPEN) return;
+  if (process.argv.includes('--no-open') || process.env.PORTSIDE_NO_OPEN) return;
   const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
   try {
     spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).unref();
@@ -68,21 +68,21 @@ function openBrowser() {
 }
 
 if (!(await portFree())) {
-  let isDispatch = false;
+  let isPortside = false;
   try {
-    isDispatch = (await (await fetch(`${url}/api/health`)).json()).ok === true;
+    isPortside = (await (await fetch(`${url}/api/health`)).json()).ok === true;
   } catch {}
   console.error(
-    isDispatch
-      ? `\nDispatch is already running on ${url}.\nIf it is an older version, stop it (close its window or press Ctrl+C there) and launch again.\nOr run on another port:  set PORT=4001 && start.cmd   (PowerShell: $env:PORT=4001; .\\start.cmd)`
-      : `\nPort ${PORT} is used by another program. Start Dispatch on another port, e.g.\n  PowerShell:  $env:PORT=4001; .\\start.cmd\n  cmd:         set PORT=4001 && start.cmd`
+    isPortside
+      ? `\nPortside is already running on ${url}.\nIf it is an older version, stop it (close its window or press Ctrl+C there) and launch again.\nOr run on another port:  set PORT=4001 && start.cmd   (PowerShell: $env:PORT=4001; .\\start.cmd)`
+      : `\nPort ${PORT} is used by another program. Start Portside on another port, e.g.\n  PowerShell:  $env:PORT=4001; .\\start.cmd\n  cmd:         set PORT=4001 && start.cmd`
   );
-  if (isDispatch) openBrowser();
+  if (isPortside) openBrowser();
   process.exit(1);
 }
 
 // 4. start
-log(`Starting Dispatch on ${url}  (Ctrl+C to stop)`);
+log(`Starting Portside on ${url}  (Ctrl+C to stop)`);
 const server = spawn(process.execPath, [path.join(root, 'server', 'index.js')], { cwd: root, stdio: 'inherit', env: process.env });
 let opened = false;
 for (let i = 0; i < 50 && !opened; i++) {

@@ -1,5 +1,6 @@
 // Postman Collection v2.0/v2.1 <-> internal model
 import { uid, kv, newCollection, newFolder, newRequest, newEnvironment, newWsRequest } from '../../shared/model.js';
+import { initialOf } from '../../shared/variables.js';
 import { syncParamsFromUrl, syncPathVars } from '../../shared/url.js';
 
 const SCHEMA = 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json';
@@ -27,7 +28,7 @@ function authIn(a) {
 function authOut(a) {
   if (!a || a.type === 'inherit') return undefined;
   if (a.type === 'noauth') return { type: 'noauth' };
-  const { type, ...rest } = a;
+  const { type, tokens, ...rest } = a; // the OAuth 2.0 token list stays on this device
   return { type, [type]: Object.entries(rest).map(([key, value]) => ({ key, value, type: typeof value === 'boolean' ? 'boolean' : 'string' })) };
 }
 
@@ -135,7 +136,9 @@ function requestIn(item) {
     headers: kvIn(Array.isArray(res.header) ? res.header : []),
     body: res.body || '',
     previewLanguage: res._postman_previewlanguage || 'json',
-    request: res.originalRequest ? { method: res.originalRequest.method || req.method, url: urlIn(res.originalRequest.url).url, body: res.originalRequest.body?.raw || '' } : null,
+    request: res.originalRequest
+      ? { method: res.originalRequest.method || req.method, url: urlIn(res.originalRequest.url).url, headers: kvIn(Array.isArray(res.originalRequest.header) ? res.originalRequest.header : []), body: res.originalRequest.body?.raw || '' }
+      : null,
   }));
   return req;
 }
@@ -226,9 +229,12 @@ function urlOut(r) {
   return o;
 }
 
+// Postman's collection format has WebSocket requests but no Socket.IO, MQTT or gRPC ones: those stay out of the export
+const postmanCan = (n) => n.type !== 'ws' || !n.protocol || n.protocol === 'websocket';
+
 function itemOut(n) {
   if (n.type === 'folder') {
-    return { name: n.name, description: n.description || undefined, item: n.items.map(itemOut), auth: authOut(n.auth), event: scriptsOut(n.scripts) };
+    return { name: n.name, description: n.description || undefined, item: n.items.filter(postmanCan).map(itemOut), auth: authOut(n.auth), event: scriptsOut(n.scripts) };
   }
   if (n.type === 'ws') {
     return { name: n.name, request: { method: 'GET', header: kvOut(n.headers), url: { raw: n.url } }, protocolProfileBehavior: { websocket: true } };
@@ -246,7 +252,16 @@ function itemOut(n) {
     request,
     response: (n.examples || []).map((e) => ({
       name: e.name,
-      originalRequest: e.request ? { method: e.request.method, header: [], url: { raw: e.request.url } } : request,
+      // the request's own headers, auth and body, with the example's method, URL and raw body where it has them
+      originalRequest: e.request
+        ? {
+            ...request,
+            method: e.request.method || request.method,
+            url: !e.request.url || e.request.url === n.url ? request.url : { raw: e.request.url },
+            ...(e.request.body && request.body?.mode === 'raw' ? { body: { ...request.body, raw: e.request.body } } : {}),
+            ...(e.request.headers?.length ? { header: kvOut(e.request.headers) } : {}),
+          }
+        : request,
       status: e.status,
       code: e.code,
       _postman_previewlanguage: e.previewLanguage || 'json',
@@ -261,10 +276,10 @@ export function exportPostmanCollection(c) {
   return JSON.parse(
     JSON.stringify({
       info: { _postman_id: c.id, name: c.name, description: c.description || undefined, schema: SCHEMA },
-      item: c.items.map(itemOut),
+      item: c.items.filter(postmanCan).map(itemOut),
       auth: authOut(c.auth),
       event: scriptsOut(c.scripts),
-      variable: c.variables?.length ? c.variables.map((v) => ({ key: v.key, value: v.value, type: 'string', disabled: v.enabled === false || undefined })) : undefined,
+      variable: c.variables?.length ? c.variables.map((v) => ({ key: v.key, value: initialOf(v), type: 'string', disabled: v.enabled === false || undefined })) : undefined,
     })
   );
 }
@@ -273,9 +288,9 @@ export function exportPostmanEnvironment(env, scope = 'environment') {
   return {
     id: env.id,
     name: env.name,
-    values: env.values.map((v) => ({ key: v.key, value: v.value, type: v.type === 'secret' ? 'secret' : 'default', enabled: v.enabled !== false })),
+    values: env.values.map((v) => ({ key: v.key, value: initialOf(v), type: v.type === 'secret' ? 'secret' : 'default', enabled: v.enabled !== false })),
     _postman_variable_scope: scope,
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'Dispatch/0.1',
+    _postman_exported_using: 'Portside/2',
   };
 }

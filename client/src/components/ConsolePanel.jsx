@@ -13,7 +13,9 @@ export default function ConsolePanel() {
   const setHeight = (h) => (setHeightRaw(h), LS.set('consoleHeight', h));
   const end = useRef(null);
   const shown = logs.filter((l) => (level === 'all' || (level === 'net' ? l.level === 'net' : l.level === level)) && (!q || l.message.toLowerCase().includes(q.toLowerCase())));
-  useEffect(() => end.current?.scrollIntoView({ block: 'nearest' }), [logs.length]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' });
+  }, [logs.length]);
 
   const onDrag = (e) => {
     e.preventDefault();

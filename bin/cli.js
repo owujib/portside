@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Dispatch CLI: run collections from the terminal / CI (Newman-style).
+// Portside CLI: run collections from the terminal / CI (Newman-style).
 //
-//   dispatch run <collection.json | "Collection Name"> [options]
+//   portside run <collection.json | "Collection Name"> [options]
 //
 // Options:
 //   -e, --environment <file|name>   Postman environment file, or environment name in the workspace
@@ -16,6 +16,13 @@
 //   --workspace <name>              Workspace to look collections up in (default: first)
 //   --reporter-json <file>          Write a JSON report
 //   --env-var key=value             Override an environment variable (repeatable)
+//   --spec <openapi.yaml|json>      Check every response against this OpenAPI/Swagger spec (contract tests)
+//   --no-contract                   Don't check responses against the collection's spec
+//
+//   portside openapi <collection.json | "Collection Name"> [-o openapi.yaml]
+//
+//   Writes the collection as an OpenAPI 3.0 document (YAML, or JSON when the output file ends in .json).
+import '../shared/legacy-env.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CookieJar } from 'tough-cookie';
@@ -23,6 +30,8 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import { Store } from '../server/store.js';
 import { runCollection } from '../server/runner.js';
 import { importAny } from '../server/convert/index.js';
+import { parseSpec, makeApiSpec } from '../server/contract.js';
+import { exportOpenApi, toYaml } from '../server/convert/openapi-export.js';
 import { walk } from '../shared/model.js';
 
 const c = (n) => (s) => (process.stdout.isTTY ? `\x1b[${n}m${s}\x1b[0m` : String(s));
@@ -45,6 +54,9 @@ function parseArgs(argv) {
     else if (a === '--workspace') o.workspace = next();
     else if (a === '--reporter-json') o.reportJson = next();
     else if (a === '--env-var') o.envVars.push(next());
+    else if (a === '--spec') o.spec = next();
+    else if (a === '--no-contract') o.noContract = true;
+    else if (a === '-o' || a === '--output') o.output = next();
     else if (a === '-h' || a === '--help') o.help = true;
     else o._.push(a);
   }
@@ -73,14 +85,40 @@ class MemoryStore {
   readFile() {
     return null;
   }
+  // the vault belongs to a person's data folder; a collection file run has none
+  vault() {
+    return [];
+  }
+  setVault() {}
 }
 
 const usage = () =>
-  console.log(`Usage: dispatch run <collection.json | "Collection Name"> [-e env] [-n iterations] [-d data.csv] [--folder name] [--bail] [--insecure] [--reporter-json out.json]`);
+  console.log(`Usage: portside run <collection.json | "Collection Name"> [-e env] [-n iterations] [-d data.csv] [--folder name] [--bail] [--insecure] [--spec openapi.yaml] [--no-contract] [--reporter-json out.json]
+       portside openapi <collection.json | "Collection Name"> [-o openapi.yaml]`);
+
+/** portside openapi: the collection as an OpenAPI 3.0 document, to stdout or a file. */
+function exportCommand(target, args) {
+  let collection;
+  if (fs.existsSync(target)) collection = importAny(fs.readFileSync(target, 'utf8'), path.basename(target)).collections[0];
+  else {
+    const store = new Store();
+    const ws = args.workspace ? store.listWorkspaces().find((w) => w.name === args.workspace) : store.listWorkspaces()[0];
+    if (!ws) throw new Error(`Workspace "${args.workspace}" not found`);
+    collection = store.list(ws.id, 'collections').find((x) => x.name === target || x.id === target);
+  }
+  if (!collection) throw new Error(`Collection "${target}" not found`);
+  const { doc, skipped } = exportOpenApi(collection);
+  const text = args.output && /\.json$/i.test(args.output) ? JSON.stringify(doc, null, 2) + '\n' : toYaml(doc);
+  if (!args.output) return process.stdout.write(text);
+  fs.writeFileSync(args.output, text);
+  const ops = Object.values(doc.paths).reduce((n, item) => n + Object.keys(item).length, 0);
+  console.error(`${green('✓')} ${ops} operation${ops === 1 ? '' : 's'} written to ${args.output}${skipped.length ? dim(` (${skipped.length} non-HTTP request${skipped.length === 1 ? '' : 's'} left out)`) : ''}`);
+}
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const [cmd, target] = args._;
+  if (cmd === 'openapi' && target && !args.help) return exportCommand(target, args);
   if (args.help || cmd !== 'run' || !target) {
     usage();
     process.exit(cmd === 'run' || args.help ? 0 : 1);
@@ -144,6 +182,11 @@ async function main() {
     const out = importAny(fs.readFileSync(args.globals, 'utf8'));
     store.ws(wid).globals.values = out.globals || out.environments[0]?.values || [];
   }
+  // contract tests: a spec given here replaces the one the collection has (an OpenAPI file run already has its own)
+  if (args.spec) collection.apiSpec = makeApiSpec(parseSpec(fs.readFileSync(args.spec, 'utf8')), path.basename(args.spec));
+  if (args.noContract && collection.apiSpec) collection.apiSpec = { ...collection.apiSpec, validate: false };
+  const contract = collection.apiSpec?.spec && collection.apiSpec.validate !== false ? collection.apiSpec : null;
+
   let folderId = null;
   if (args.folder) {
     walk(collection, (n) => {
@@ -157,13 +200,14 @@ async function main() {
     data = args.data.endsWith('.json') ? JSON.parse(text) : parseCsv(text, { columns: true, skip_empty_lines: true });
   }
 
-  console.log(`\n${bold('dispatch')}\n\n${bold(collection.name)}${folderId ? ' › ' + args.folder : ''}\n`);
+  console.log(`\n${bold('portside')}\n\n${bold(collection.name)}${folderId ? ' › ' + args.folder : ''}\n`);
+  if (contract) console.log(dim(`Checking responses against ${contract.title} (${contract.spec.openapi ? 'OpenAPI' : 'Swagger'} ${contract.version}, ${contract.operations} operations)\n`));
   let lastIter = -1;
   const summary = await runCollection(
     {
       store,
       wid,
-      collection: fileTarget ? collection : undefined,
+      collection: fileTarget || args.spec || args.noContract ? collection : undefined,
       collectionId: collection.id,
       folderId,
       environmentId: envId,

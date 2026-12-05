@@ -1,0 +1,4 @@
+name,email,expectedStatus
+Ada Lovelace,ada@example.com,201
+Alan Turing,alan@example.com,201
+No Email,,422

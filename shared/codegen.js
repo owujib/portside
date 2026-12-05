@@ -26,6 +26,22 @@ function curl(r) {
   return parts.join(' \\\n');
 }
 
+/**
+ * cURL for Windows cmd.exe (curl.exe ships with Windows 10+): double quotes, ^ line continuation.
+ * Inside double quotes curl.exe needs \" for a quote; cmd needs %% only in batch files, so % is left alone.
+ */
+const cq = (s) => '"' + String(s).replace(/\\(?=\\*")/g, '\\\\').replace(/"/g, '\\"') + '"';
+function curlCmd(r) {
+  const parts = [`curl --location --request ${r.method} ${cq(r.url)}`];
+  for (const h of r.headers) parts.push(`--header ${cq(`${h.key}: ${h.value}`)}`);
+  const m = bodyMode(r);
+  if (m === 'raw') parts.push(`--data-raw ${cq(r.body.raw.replace(/\r?\n/g, ' '))}`);
+  if (m === 'urlencoded') for (const p of r.body.urlencoded) parts.push(`--data-urlencode ${cq(`${p.key}=${p.value}`)}`);
+  if (m === 'formdata') for (const p of r.body.formdata) parts.push(p.type === 'file' ? `--form ${cq(`${p.key}=@${p.fileName || 'file'}`)}` : `--form ${cq(`${p.key}=${p.value}`)}`);
+  if (m === 'binary') parts.push(`--data-binary ${cq('@' + (r.body.binary?.fileName || 'file'))}`);
+  return parts.join(' ^\n  ');
+}
+
 function httpie(r) {
   const m = bodyMode(r);
   const parts = ['http', '--follow', '--timeout 3600'];
@@ -49,28 +65,33 @@ function wget(r) {
   return parts.join(' \\\n  ');
 }
 
+// PowerShell literal strings: single quotes, '' for a quote. Double quotes would expand $variables.
+const psq = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+
 function powershell(r) {
   const out = [];
   if (r.headers.length) {
     out.push('$headers = New-Object "System.Collections.Generic.Dictionary[[String],[String]]"');
-    for (const h of r.headers) out.push(`$headers.Add(${dq(h.key)}, ${dq(h.value)})`);
+    for (const h of r.headers) out.push(`$headers.Add(${psq(h.key)}, ${psq(h.value)})`);
     out.push('');
   }
   const m = bodyMode(r);
   let bodyArg = '';
   if (m === 'raw') {
-    out.push(`$body = @"\n${r.body.raw.replace(/"@/g, '"`@')}\n"@`, '');
+    // literal here-string (no $ expansion) unless the body itself contains a line starting with '@
+    const raw = r.body.raw;
+    out.push(/(^|\n)'@/.test(raw) ? `$body = ${psq(raw)}` : `$body = @'\n${raw}\n'@`, '');
     bodyArg = ' -Body $body';
   } else if (m === 'urlencoded') {
-    out.push(`$body = ${dq(formStr(r.body.urlencoded))}`, '');
+    out.push(`$body = ${psq(formStr(r.body.urlencoded))}`, '');
     bodyArg = ' -Body $body';
   } else if (m === 'formdata') {
     out.push('$form = @{');
-    for (const p of r.body.formdata) out.push(`    ${dq(p.key)} = ${p.type === 'file' ? `Get-Item -Path ${dq(p.fileName)}` : dq(p.value)}`);
+    for (const p of r.body.formdata) out.push(`    ${psq(p.key)} = ${p.type === 'file' ? `Get-Item -Path ${psq(p.fileName)}` : psq(p.value)}`);
     out.push('}', '');
     bodyArg = ' -Form $form';
   }
-  out.push(`$response = Invoke-RestMethod ${sq(r.url)} -Method '${r.method}'${r.headers.length ? ' -Headers $headers' : ''}${bodyArg}`);
+  out.push(`$response = Invoke-RestMethod ${psq(r.url)} -Method '${r.method}'${r.headers.length ? ' -Headers $headers' : ''}${bodyArg}`);
   out.push('$response | ConvertTo-Json -Depth 10');
   return out.join('\n');
 }
@@ -406,6 +427,7 @@ function swift(r) {
 
 export const generators = [
   { id: 'curl', label: 'cURL', lang: 'shell', fn: curl },
+  { id: 'curl-cmd', label: 'cURL (Windows cmd)', lang: 'shell', fn: curlCmd },
   { id: 'httpie', label: 'HTTPie', lang: 'shell', fn: httpie },
   { id: 'wget', label: 'wget', lang: 'shell', fn: wget },
   { id: 'powershell', label: 'PowerShell', lang: 'powershell', fn: powershell },

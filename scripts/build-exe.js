@@ -1,5 +1,7 @@
-// Builds release/Dispatch.exe: a Node single executable with the server and UI embedded.
-//   node scripts/build-exe.js [--skip-ui]
+// Builds a single-file Portside app for the OS it runs on: a Node single executable with the server and UI embedded.
+//   Windows -> release/Portside.exe   macOS -> release/Portside (ad-hoc signed)   Linux -> release/Portside
+// Each platform must be built on that platform (it embeds the Node binary that runs this script).
+//   node scripts/build-exe.js [--skip-ui] [--out release/Other.exe]
 // Steps: build UI -> bundle desktop/main.js (+server) with esbuild -> SEA blob with UI assets
 //        -> copy node.exe, set icon/version info -> inject blob -> mark as GUI app (no console window).
 import fs from 'node:fs';
@@ -9,15 +11,26 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import * as esbuild from 'esbuild';
+import { loadBranding, binaryName } from './branding.js';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const work = path.join(root, 'build', 'exe');
 const outDir = path.join(root, 'release');
-const exeName = process.platform === 'win32' ? 'Dispatch.exe' : 'Dispatch';
-const out = path.join(outDir, exeName);
+const brand = loadBranding(); // branding.json
+const exeName = binaryName(brand);
+const outArg = process.argv.indexOf('--out');
+const out = outArg > 0 ? path.resolve(root, process.argv[outArg + 1]) : path.join(outDir, exeName);
 const step = (m) => console.log(`\x1b[38;5;209m▸\x1b[0m ${m}`);
+
+const major = Number(process.versions.node.split('.')[0]);
+const minor = Number(process.versions.node.split('.')[1]);
+if (major < 22 || (major === 22 && minor < 13)) {
+  console.error(`Node ${process.versions.node} is too old: building Portside needs Node 22.13 or newer (built-in SQLite and single executables).`);
+  process.exit(1);
+}
+const isMac = process.platform === 'darwin';
 
 function sh(cmd, args) {
   const r = spawnSync(cmd, args, { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
@@ -33,12 +46,12 @@ if (!process.argv.includes('--skip-ui')) {
   step('Building UI');
   sh('npm', ['run', 'build', '--silent']);
 }
-if (!fs.existsSync(path.join(root, 'build', 'icon.ico'))) sh('node', ['scripts/make-icon.js']);
+sh('node', ['scripts/make-icon.js']); // in the branding colour
 
 // 2. bundle the desktop entry + server into one CommonJS file
 step('Bundling server');
 await esbuild.build({
-  entryPoints: [path.join(root, 'desktop', 'main.js')],
+  entryPoints: [path.join(root, 'desktop', 'entry.js')],
   outfile: path.join(work, 'app.cjs'),
   bundle: true,
   platform: 'node',
@@ -50,10 +63,11 @@ await esbuild.build({
   logLevel: 'warning',
   external: ['bufferutil', 'utf-8-validate'],
   define: {
-    'import.meta.url': '__dispatch_meta_url',
-    'process.env.DISPATCH_VERSION_INFO': JSON.stringify(pkg.version),
+    'import.meta.url': '__portside_meta_url',
+    'process.env.PORTSIDE_VERSION_INFO': JSON.stringify(pkg.version),
+    __BRAND__: JSON.stringify({ productName: brand.productName, appFolderName: brand.appFolderName }),
   },
-  banner: { js: "const __dispatch_meta_url = require('url').pathToFileURL(__filename).href;" },
+  banner: { js: "const __portside_meta_url = require('url').pathToFileURL(__filename).href;" },
 });
 
 // 3. SEA config with every UI file as an asset
@@ -90,24 +104,29 @@ if (process.platform === 'win32') {
   const { rcedit } = require('rcedit');
   const v = pkg.version.split('-')[0] + '.0';
   await rcedit(out, {
-    icon: path.join(root, 'build', 'icon.ico'),
+    icon: path.join(root, 'assets', 'icon.ico'),
     'file-version': v,
     'product-version': v,
     'version-string': {
-      ProductName: 'Dispatch',
-      FileDescription: 'Dispatch API client',
-      CompanyName: 'Dispatch',
-      InternalName: 'Dispatch',
-      OriginalFilename: 'Dispatch.exe',
+      ProductName: brand.productName,
+      FileDescription: `${brand.productName} API client`,
+      CompanyName: brand.companyName,
+      InternalName: brand.productName,
+      OriginalFilename: exeName,
       LegalCopyright: '',
     },
   });
 }
+if (isMac) sh('codesign', ['--remove-signature', out]);
 const { inject } = require('postject');
 await inject(out, 'NODE_SEA_BLOB', fs.readFileSync(path.join(work, 'sea-prep.blob')), {
   sentinelFuse: 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
   machoSegmentName: process.platform === 'darwin' ? 'NODE_SEA' : undefined,
 });
+
+// macOS refuses to run a modified binary until it is signed again; an ad-hoc signature is enough locally
+if (isMac) sh('codesign', ['--sign', '-', out]);
+if (process.platform !== 'win32') fs.chmodSync(out, 0o755);
 
 // 5. Windows: switch the PE subsystem from console (3) to GUI (2) so no terminal window appears
 if (process.platform === 'win32') {

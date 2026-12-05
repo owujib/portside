@@ -3,6 +3,8 @@ import { findItem, flattenRequests, walk } from '@shared/model.js';
 import { useStore } from '../store.js';
 import { api, downloadBlob } from '../api.js';
 import { Select, Toggle, MethodBadge, fmtMs, fmtBytes, statusClass, SubTabs } from './ui.jsx';
+import { ScriptErrors } from './ResponsePane.jsx';
+import { canRole, useCollectionRole } from './CollectionAccess.jsx';
 
 export function parseCsv(text) {
   const rows = [];
@@ -41,6 +43,7 @@ export function parseCsv(text) {
 export default function Runner({ tab }) {
   const wid = useStore((s) => s.wid);
   const col = useStore((s) => s.collections.find((c) => c.id === tab.collectionId));
+  const role = useCollectionRole(tab.collectionId);
   const environments = useStore((s) => s.environments);
   const activeEnvId = useStore((s) => s.activeEnvId);
   const setTab = useStore((s) => s.setTab);
@@ -195,7 +198,7 @@ export default function Runner({ tab }) {
             Stop
           </button>
         ) : (
-          <button className="btn btn-primary btn-block" onClick={start} disabled={!requests.length}>
+          <button className="btn btn-primary btn-block" onClick={start} disabled={!requests.length || !canRole(role, 'send')} title={canRole(role, 'send') ? undefined : 'Viewers cannot run this collection'}>
             Run {col.name}
           </button>
         )}
@@ -210,7 +213,8 @@ export default function Runner({ tab }) {
                 <b>{run.running ? 'Running…' : run.aborted ? 'Stopped' : run.error ? 'Failed' : 'Completed'}</b>
                 <span className="hint">
                   {' '}
-                  {results.length}/{run.total || '?'} requests
+                  {/* scripts can repeat or skip requests (setNextRequest), so the plan is only a guide while running */}
+                  {run.running ? `${results.length}/${run.total || '?'}` : results.length} requests
                   {run.summary && ` · ${fmtMs(run.summary.duration)} · avg ${fmtMs(run.summary.avgResponseTime)}`}
                 </span>
               </div>
@@ -277,11 +281,7 @@ export default function Runner({ tab }) {
                         {t.error && <span className="test-err"> | {t.error}</span>}
                       </div>
                     ))}
-                    {r.scriptErrors?.map((e, j) => (
-                      <pre key={j} className="mono small bad">
-                        {e}
-                      </pre>
-                    ))}
+                    <ScriptErrors errors={r.scriptErrors} tabId={tab.id} compact />
                     {open === key && (
                       <div className="run-detail">
                         <div className="section-title">Request</div>

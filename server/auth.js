@@ -1,4 +1,5 @@
-// Authorization helpers: basic, bearer, apikey, digest, oauth1, oauth2, awsv4, jwt, hawk(lite)
+// Authorization helpers: basic, bearer, apikey, digest, oauth1, oauth2, awsv4, jwt, hawk, edgegrid, asap.
+// NTLM needs a connection-bound handshake and lives in ntlm.js (driven by the executor).
 import crypto from 'node:crypto';
 import aws4 from 'aws4';
 
@@ -14,7 +15,7 @@ const addQuery = (url, key, value) => {
 const rfc3986 = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 const b64url = (buf) => Buffer.from(buf).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 
-export const AUTH_TYPES = ['inherit', 'noauth', 'basic', 'bearer', 'apikey', 'jwt', 'digest', 'oauth1', 'oauth2', 'awsv4', 'hawk'];
+export const AUTH_TYPES = ['inherit', 'noauth', 'basic', 'bearer', 'apikey', 'jwt', 'digest', 'oauth1', 'oauth2', 'awsv4', 'hawk', 'ntlm', 'edgegrid', 'asap'];
 
 /**
  * req: { method, url, headers: [[k,v]], body: Buffer|null, formParams: [[k,v]]|null }
@@ -72,23 +73,84 @@ export function applyAuth(auth, req) {
       }
       break;
     }
-    case 'hawk': {
-      const u = new URL(req.url);
-      const ts = auth.timestamp || Math.floor(Date.now() / 1000);
-      const nonce = auth.nonce || crypto.randomBytes(6).toString('base64url');
-      const port = u.port || (u.protocol === 'https:' ? 443 : 80);
-      const algo = (auth.algorithm || 'sha256').toLowerCase();
-      const norm = ['hawk.1.header', ts, nonce, req.method.toUpperCase(), u.pathname + u.search, u.hostname.toLowerCase(), port, '', auth.extraData || '', ''].join('\n') + '\n';
-      const mac = crypto.createHmac(algo, auth.authKey || '').update(norm).digest('base64');
-      let h = `Hawk id="${auth.authId}", ts="${ts}", nonce="${nonce}", mac="${mac}"`;
-      if (auth.extraData) h += `, ext="${auth.extraData}"`;
-      setHeader(req.headers, 'Authorization', h);
+    case 'hawk':
+      setHeader(req.headers, 'Authorization', hawkHeader(auth, req));
       break;
-    }
+    case 'edgegrid':
+      setHeader(req.headers, 'Authorization', edgeGridHeader(auth, req));
+      break;
+    case 'asap':
+      setHeader(req.headers, 'Authorization', 'Bearer ' + signAsap(auth));
+      break;
     default:
       break;
   }
   return req;
+}
+
+// ---------------- Hawk ----------------
+export function hawkHeader(auth, req) {
+  const u = new URL(req.url);
+  const ts = auth.timestamp || Math.floor(Date.now() / 1000);
+  const nonce = auth.nonce || crypto.randomBytes(6).toString('base64url');
+  const port = u.port || (u.protocol === 'https:' ? 443 : 80);
+  const algo = (auth.algorithm || 'sha256').toLowerCase();
+  let hash = '';
+  if (auth.includePayloadHash) {
+    const ct = (req.headers.find(([k]) => k.toLowerCase() === 'content-type')?.[1] || '').split(';')[0].trim().toLowerCase();
+    hash = crypto.createHash(algo).update(`hawk.1.payload\n${ct}\n`).update(req.body || Buffer.alloc(0)).update('\n').digest('base64');
+  }
+  const lines = ['hawk.1.header', ts, nonce, req.method.toUpperCase(), u.pathname + u.search, u.hostname.toLowerCase(), port, hash, (auth.extraData || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n')];
+  if (auth.app) lines.push(auth.app, auth.delegation || '');
+  const mac = crypto.createHmac(algo, auth.authKey || '').update(lines.join('\n') + '\n').digest('base64');
+  const q = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  let h = `Hawk id="${q(auth.authId || '')}", ts="${ts}", nonce="${q(nonce)}"`;
+  if (hash) h += `, hash="${hash}"`;
+  if (auth.extraData) h += `, ext="${q(auth.extraData)}"`;
+  h += `, mac="${mac}"`;
+  if (auth.app) h += `, app="${q(auth.app)}"` + (auth.delegation ? `, dlg="${q(auth.delegation)}"` : '');
+  return h;
+}
+
+// ---------------- Akamai EdgeGrid (EG1-HMAC-SHA256) ----------------
+const egTimestamp = (d = new Date()) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '+0000').replace(/^(\d{8})T(\d\d)(\d\d)(\d\d)/, '$1T$2:$3:$4');
+export function edgeGridHeader(auth, req) {
+  const u = new URL(req.url);
+  const timestamp = auth.timestamp || egTimestamp();
+  const nonce = auth.nonce || crypto.randomUUID();
+  const authHeader = `EG1-HMAC-SHA256 client_token=${auth.clientToken || ''};access_token=${auth.accessToken || ''};timestamp=${timestamp};nonce=${nonce};`;
+  const names = String(auth.headersToSign || '')
+    .split(/[,\s]+/)
+    .filter(Boolean);
+  const canon = names
+    .map((n) => {
+      const v = req.headers.find(([k]) => k.toLowerCase() === n.toLowerCase())?.[1];
+      return v == null ? null : `${n.toLowerCase()}:${String(v).trim().replace(/\s+/g, ' ')}`;
+    })
+    .filter(Boolean)
+    .join('\t');
+  const max = Number(auth.maxBodySize) || 131072;
+  const contentHash = req.method.toUpperCase() === 'POST' && req.body?.length ? crypto.createHash('sha256').update(req.body.subarray(0, max)).digest('base64') : '';
+  const data = [req.method.toUpperCase(), u.protocol.slice(0, -1), u.host, u.pathname + u.search, canon, contentHash, authHeader].join('\t');
+  const signingKey = crypto.createHmac('sha256', auth.clientSecret || '').update(timestamp).digest('base64');
+  const signature = crypto.createHmac('sha256', signingKey).update(data).digest('base64');
+  return authHeader + 'signature=' + signature;
+}
+
+// ---------------- ASAP (Atlassian service-to-service JWT) ----------------
+// Field names follow Postman's export format: alg, iss, sub, aud, kid, privateKey, claims, exp.
+export function signAsap(auth) {
+  const now = Math.floor(Date.now() / 1000);
+  let extra = {};
+  try {
+    extra = auth.claims ? JSON.parse(auth.claims) : {};
+  } catch {
+    throw new Error('ASAP: additional claims are not valid JSON');
+  }
+  for (const [k, label] of [['iss', 'Issuer'], ['aud', 'Audience'], ['kid', 'Key ID'], ['privateKey', 'Private key']]) if (!auth[k]) throw new Error(`ASAP: ${label} is required`);
+  const exp = parseInt(auth.exp, 10) || 3600; // Postman stores "1h"-style or seconds; treat as seconds
+  const payload = { iss: auth.iss, sub: auth.sub || auth.iss, aud: auth.aud, jti: crypto.randomUUID(), iat: now, exp: now + exp, ...extra };
+  return signJwt({ algorithm: auth.alg || 'RS256', privateKey: auth.privateKey, payload: JSON.stringify(payload), header: JSON.stringify({ kid: auth.kid }) });
 }
 
 export function signJwt(auth) {
@@ -250,5 +312,6 @@ export async function fetchOAuth2Token(cfg, sendFn) {
     data = Object.fromEntries(new URLSearchParams(text));
   }
   if (res.status >= 400 || data.error) throw new Error(`Token request failed (${res.status}): ${data.error_description || data.error || text.slice(0, 300)}`);
+  if (!data.access_token) throw new Error(`Token response (${res.status}) has no access_token: ${text.slice(0, 200)}`);
   return data;
 }
