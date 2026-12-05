@@ -20,8 +20,7 @@
     "docs:video": "node scripts/course-video.mjs",
     "docs:video2": "node scripts/whats-new-video.mjs",
     "site": "node scripts/serve-site.mjs",
-    "package": "node scripts/package-release.mjs",
-    "site:build": "node scripts/build-site.mjs"
+    "package": "node scripts/package-release.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",

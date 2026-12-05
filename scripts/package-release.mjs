@@ -44,12 +44,12 @@ if (os === 'windows') {
   fs.mkdirSync(path.join(contents, 'Resources'), { recursive: true });
   fs.copyFileSync(bin, path.join(contents, 'MacOS', name));
   fs.chmodSync(path.join(contents, 'MacOS', name), 0o755);
-  // icon: build/icon.png (512px, from make-icon.js) -> iconset -> icns
+  // icon: assets/icon.png (512px, from make-icon.js) -> iconset -> icns
   const iconset = path.join(stage, 'icon.iconset');
   fs.mkdirSync(iconset);
   const sizes = { icon_16x16: 16, 'icon_16x16@2x': 32, icon_32x32: 32, 'icon_32x32@2x': 64, icon_128x128: 128, 'icon_128x128@2x': 256, icon_256x256: 256, 'icon_256x256@2x': 512, icon_512x512: 512 };
   for (const [n, s] of Object.entries(sizes)) {
-    sh('sips', ['-z', String(s), String(s), path.join(root, 'build', 'icon.png'), '--out', path.join(iconset, `${n}.png`)], { stdio: 'ignore' });
+    sh('sips', ['-z', String(s), String(s), path.join(root, 'assets', 'icon.png'), '--out', path.join(iconset, `${n}.png`)], { stdio: 'ignore' });
   }
   sh('iconutil', ['-c', 'icns', iconset, '-o', path.join(contents, 'Resources', 'icon.icns')]);
   const id = `io.github.${(brand.appFolderName || name).toLowerCase().replace(/[^a-z0-9]/g, '')}`;
@@ -86,7 +86,7 @@ if (os === 'windows') {
   const lower = name.toLowerCase();
   fs.copyFileSync(bin, path.join(dir, name));
   fs.chmodSync(path.join(dir, name), 0o755);
-  fs.copyFileSync(path.join(root, 'build', 'icon.png'), path.join(dir, `${lower}.png`));
+  fs.copyFileSync(path.join(root, 'assets', 'icon.png'), path.join(dir, `${lower}.png`));
   fs.writeFileSync(
     path.join(dir, `${lower}.desktop`),
     `[Desktop Entry]\nType=Application\nName=${brand.productName}\nComment=${brand.description || 'API client'}\nExec=${name}\nIcon=${lower}\nCategories=Development;Network;\nTerminal=false\n`

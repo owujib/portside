@@ -11,16 +11,11 @@ Drafts and a checklist for announcing Portside. Edit them in your own voice befo
 **Before you announce**
 
 1. [ ] Make the repository public (Settings › General › Danger zone › Change visibility).
-2. [ ] Merge `v2` into `main`: the website deploys from `main`, and visitors land on the default branch.
-3. [ ] Put the website online, on **Netlify** or GitHub Pages (pick one):
-   - **Netlify:** Add new site › Import an existing project › GitHub › `owujib/portside`. Netlify reads
-     `netlify.toml`, so there's nothing to fill in: it runs `node scripts/build-site.mjs` and publishes
-     `build/website`. Every push to the main branch updates the site. Then, in Site configuration, change the site
-     name (for example `portside` gives portside.netlify.app) or add your own domain.
-   - **Netlify without connecting GitHub:** run `npm run site:build` and drag the `build/website` folder onto
-     [app.netlify.com/drop](https://app.netlify.com/drop). Repeat after each change.
-   - **GitHub Pages:** Settings › Pages › Source: **GitHub Actions**, then Actions › Website › Run workflow.
-   - Using Netlify? Replace `owujib.github.io/portside` in the links below and in README.md with your Netlify address.
+2. [ ] Merge `v2` into `main`: visitors land on the default branch.
+3. [ ] Put the website online on **Netlify**: build the website folder on your computer, then drag
+   `build/website` onto [app.netlify.com/drop](https://app.netlify.com/drop). Repeat after each change. In Site
+   configuration, change the site name (for example `portside` gives portside.netlify.app) or add your own domain.
+   Replace `owujib.github.io/portside` in the links below and in README.md with your Netlify address.
 4. [ ] Turn on private vulnerability reporting: Settings › Security › Private vulnerability reporting.
 5. [ ] Turn on Discussions (Settings › General › Features), since the issue form links to it.
 6. [ ] Add a description, the website link and topics on the repo's main page (⚙ next to About):

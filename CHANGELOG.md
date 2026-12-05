@@ -21,9 +21,8 @@
 
 ### Website
 - A short project website in `site/`: what Portside is, six feature cards that link into the docs, and a download
-  button for the visitor's system, with the HTML docs at `/docs/`. `npm run site:build` puts the website and docs in
-  one folder (`build/website`), published by Netlify (`netlify.toml`) or GitHub Pages. `npm run site` previews it
-  locally; `scripts/site-images.mjs` renders the social preview image.
+  button for the visitor's system, with the HTML docs at `/docs/`. `npm run site` previews it locally;
+  `scripts/site-images.mjs` renders the social preview image.
 - New guides: **Getting started** (download, install on each system, first request, coming from Postman), a
   **Feature tour** with screenshots and an **FAQ**. The HTML docs link back to the website and its downloads, and
   links to files outside `docs/` now open on GitHub.

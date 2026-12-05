@@ -1,11 +1,11 @@
-// Renders the logo (a circle in branding.json's accentColor + white arrow) to build/icon.png (512px) and build/icon.ico.
+// Renders the logo (a circle in branding.json's accentColor + white arrow) to assets/icon.png (512px) and assets/icon.ico.
 // No image libraries needed: simple anti-aliased rasterizer + PNG/ICO encoders.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'build');
+const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 fs.mkdirSync(out, { recursive: true });
 
 import { loadBranding, hexToRgb } from './branding.js';
@@ -21,9 +21,9 @@ if (brand.iconPng || brand.iconIco) {
   };
   const png = src('iconPng');
   const ico = src('iconIco');
-  fs.mkdirSync(path.join(root, 'build'), { recursive: true });
-  fs.copyFileSync(png, path.join(root, 'build', 'icon.png'));
-  fs.copyFileSync(ico, path.join(root, 'build', 'icon.ico'));
+  fs.mkdirSync(path.join(root, 'assets'), { recursive: true });
+  fs.copyFileSync(png, path.join(root, 'assets', 'icon.png'));
+  fs.copyFileSync(ico, path.join(root, 'assets', 'icon.ico'));
   fs.copyFileSync(png, path.join(root, 'client', 'public', 'icon.png'));
   console.log(`icon from branding.json: ${brand.iconPng}, ${brand.iconIco}`);
   process.exit(0);
@@ -124,4 +124,4 @@ function ico(sizes) {
 fs.writeFileSync(path.join(out, 'icon.png'), png(512));
 fs.writeFileSync(path.join(out, 'icon.ico'), ico([256, 64, 48, 32, 24, 16]));
 fs.copyFileSync(path.join(out, 'icon.png'), path.resolve(out, '..', 'client', 'public', 'icon.png')); // the web app icon
-console.log('wrote build/icon.png, build/icon.ico and client/public/icon.png');
+console.log('wrote assets/icon.png, assets/icon.ico and client/public/icon.png');

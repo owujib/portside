@@ -38,8 +38,7 @@ Where things live:
 ## The website
 
 `site/` is the landing page and `docs/*.md` are the guides (`npm run docs:site` turns them into HTML in `docs/site`).
-`npm run site` previews both at http://localhost:4700. `npm run site:build` puts everything in one folder,
-`build/website`, which Netlify (`netlify.toml`) and GitHub Pages (`.github/workflows/pages.yml`) publish.
+`npm run site` previews both at http://localhost:4700.
 
 ## Pull requests
 

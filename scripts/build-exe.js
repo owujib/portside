@@ -104,7 +104,7 @@ if (process.platform === 'win32') {
   const { rcedit } = require('rcedit');
   const v = pkg.version.split('-')[0] + '.0';
   await rcedit(out, {
-    icon: path.join(root, 'build', 'icon.ico'),
+    icon: path.join(root, 'assets', 'icon.ico'),
     'file-version': v,
     'product-version': v,
     'version-string': {
