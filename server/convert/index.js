@@ -41,7 +41,7 @@ export function importAny(text, filename = '') {
   } else if (isPostmanEnvironment(data)) {
     if (data._postman_variable_scope === 'globals') result.globals = importPostmanEnvironment(data).values;
     else result.environments.push(importPostmanEnvironment(data));
-  } else if (data.dispatch && Array.isArray(data.collections)) {
+  } else if ((data.portside || data.dispatch) && Array.isArray(data.collections)) { // "dispatch": backups from before the rename
     // our own workspace backup
     result.collections.push(...data.collections);
     result.environments.push(...(data.environments || []));

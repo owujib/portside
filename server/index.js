@@ -1,3 +1,4 @@
+import '../shared/legacy-env.js'; // must stay first: store.js reads PORTSIDE_DATA when it loads
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
@@ -27,7 +28,7 @@ import { SyncEngine } from './sync/engine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VERSION =
-  process.env.DISPATCH_VERSION_INFO ||
+  process.env.PORTSIDE_VERSION_INFO ||
   (() => {
     try {
       return JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8')).version;
@@ -37,7 +38,7 @@ const VERSION =
   })();
 const PORT = Number(process.env.PORT) || 4000;
 const HOST = process.env.HOST || '127.0.0.1';
-const BASIC = process.env.DISPATCH_AUTH || ''; // "user:pass" to require HTTP basic auth
+const BASIC = process.env.PORTSIDE_AUTH || ''; // "user:pass" to require HTTP basic auth
 
 const store = new Store();
 const monitors = new MonitorScheduler(store);
@@ -49,16 +50,16 @@ const inflight = new Map(); // execId -> AbortController
 
 app.disable('x-powered-by');
 const LOOPBACK = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
-// With DISPATCH_AUTH every request must carry the team password, so the server may also answer under another
-// host name, as it does behind a reverse proxy on the same machine (HOST=127.0.0.1, proxy for dispatch.corp.example).
-const guard = createGuard({ token: process.env.DISPATCH_TOKEN || '', loopbackOnly: LOOPBACK && !BASIC, port: () => server.address()?.port || PORT });
+// With PORTSIDE_AUTH every request must carry the team password, so the server may also answer under another
+// host name, as it does behind a reverse proxy on the same machine (HOST=127.0.0.1, proxy for portside.corp.example).
+const guard = createGuard({ token: process.env.PORTSIDE_TOKEN || '', loopbackOnly: LOOPBACK && !BASIC, port: () => server.address()?.port || PORT });
 
 if (BASIC) {
   app.use((req, res, next) => {
     if (req.path.startsWith('/mock/')) return next();
     const h = req.headers.authorization || '';
     if (h === 'Basic ' + Buffer.from(BASIC).toString('base64')) return next();
-    res.set('WWW-Authenticate', 'Basic realm="Dispatch"').status(401).send('Authentication required');
+    res.set('WWW-Authenticate', 'Basic realm="Portside"').status(401).send('Authentication required');
   });
 }
 
@@ -505,8 +506,8 @@ app.get('/api/ws/:wid/export/workspace', wrap((req, res) => {
   // secrets are only exported when asked for explicitly (?secrets=1)
   const withSecrets = req.query.secrets === '1';
   const data = { collections: ws.collections, environments: ws.environments, globals: ws.globals };
-  download(res, `${meta?.name || 'workspace'}.dispatch.json`, {
-    dispatch: 1,
+  download(res, `${meta?.name || 'workspace'}.portside.json`, {
+    portside: 1,
     exportedAt: new Date().toISOString(),
     name: meta?.name,
     includesSecrets: withSecrets,
@@ -529,8 +530,8 @@ app.get('/api/files/:id', wrap((req, res) => {
 // ---------------- settings ----------------
 app.get('/api/settings', (req, res) => res.json(store.settings));
 // ---------------- app menu: About, open folders, Quit ----------------
-// The desktop entry (desktop/main.js) sets globalThis.__dispatchApp = { quit, logsDir } before loading this file.
-const desktopApp = () => globalThis.__dispatchApp || null;
+// The desktop entry (desktop/main.js) sets globalThis.__portsideApp = { quit, logsDir } before loading this file.
+const desktopApp = () => globalThis.__portsideApp || null;
 app.get('/api/app', (req, res) =>
   res.json({
     version: VERSION,
@@ -545,7 +546,7 @@ app.get('/api/app', (req, res) =>
   })
 );
 app.post('/api/app/reveal', wrap((req, res) => {
-  if (!desktopApp() && !LOOPBACK) throw Object.assign(new Error('Folders can only be opened when Dispatch runs on this computer'), { status: 403 });
+  if (!desktopApp() && !LOOPBACK) throw Object.assign(new Error('Folders can only be opened when Portside runs on this computer'), { status: 403 });
   const dir = req.body?.what === 'logs' ? desktopApp()?.logsDir : store.dir; // fixed locations only, never a path from the request
   if (!dir || !fs.existsSync(dir)) throw Object.assign(new Error('That folder is not available'), { status: 404 });
   const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [dir]] : process.platform === 'darwin' ? ['open', [dir]] : ['xdg-open', [dir]];
@@ -594,7 +595,7 @@ app.get('/oauth/callback', (req, res) => {
 <p>Authorization complete. You can close this window.</p>
 <script>
   const data = { search: location.search, hash: location.hash };
-  if (window.opener) { window.opener.postMessage({ type: 'dispatch-oauth', ...data }, location.origin); setTimeout(() => window.close(), 300); }
+  if (window.opener) { window.opener.postMessage({ type: 'portside-oauth', ...data }, location.origin); setTimeout(() => window.close(), 300); }
 </script></body>`);
 });
 
@@ -629,7 +630,7 @@ app.post('/api/ws/:wid/sync/now', wrap(async (req, res) => res.json(await sync.s
 app.post('/api/ws/:wid/sync/resolve', wrap(async (req, res) => res.json(await sync.resolve(req.params.wid, req.body || {}))));
 
 // ---------------- UI ----------------
-const dist = process.env.DISPATCH_DIST || path.resolve(__dirname, '../client/dist');
+const dist = process.env.PORTSIDE_DIST || path.resolve(__dirname, '../client/dist');
 if (fs.existsSync(dist)) {
   app.use(express.static(dist));
   app.use((req, res, next) => {
@@ -646,12 +647,12 @@ attachWsRelay(server, store, guard);
 /** Resolves with the actual port once listening (PORT=0 lets the OS pick a free one, used by the desktop app). */
 export const ready = new Promise((resolve, reject) => {
   server.on('error', (e) => {
-    if (e.code === 'EADDRINUSE' && process.env.DISPATCH_PORT_FALLBACK === '1' && !server.triedFallback) {
+    if (e.code === 'EADDRINUSE' && process.env.PORTSIDE_PORT_FALLBACK === '1' && !server.triedFallback) {
       server.triedFallback = true;
       return server.listen(0, HOST);
     }
-    if (e.code === 'EADDRINUSE' && !process.env.DISPATCH_EMBEDDED) {
-      console.error(`Port ${PORT} is already in use (is Dispatch already running?). Stop the other process or start with another port, e.g. PORT=4001.`);
+    if (e.code === 'EADDRINUSE' && !process.env.PORTSIDE_EMBEDDED) {
+      console.error(`Port ${PORT} is already in use (is Portside already running?). Stop the other process or start with another port, e.g. PORT=4001.`);
       process.exit(1);
     }
     reject(e);
@@ -660,9 +661,9 @@ export const ready = new Promise((resolve, reject) => {
     const port = server.address().port;
     monitors.start();
     store.backupIfDue().catch((e) => console.warn('Backup failed: ' + e.message));
-    console.log(`Dispatch running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${port}  (data: ${store.dir})`);
+    console.log(`Portside running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${port}  (data: ${store.dir})`);
     if (!['127.0.0.1', 'localhost', '::1'].includes(HOST) && !BASIC)
-      console.warn('WARNING: listening on a non-loopback address without DISPATCH_AUTH. Anyone who can reach this port can send requests and run scripts as this machine.');
+      console.warn('WARNING: listening on a non-loopback address without PORTSIDE_AUTH. Anyone who can reach this port can send requests and run scripts as this machine.');
     resolve(port);
   });
   server.listen(process.env.PORT === '0' ? 0 : PORT, HOST);

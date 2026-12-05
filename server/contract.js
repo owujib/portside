@@ -6,7 +6,7 @@ import Ajv from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
-const SPEC_ID = 'urn:dispatch:spec';
+const SPEC_ID = 'urn:portside:spec';
 
 // ---------------- the spec kept on a collection ----------------
 

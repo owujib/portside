@@ -19,7 +19,7 @@ const raw = (dir) => ['sync.db', 'sync.db-wal'].map((f) => path.join(dir, f)).fi
 let srv, url, syncDir;
 const dirs = [];
 before(async () => {
-  syncDir = tmp('dispatch-syncsrv-');
+  syncDir = tmp('portside-syncsrv-');
   srv = createSyncServer({ dataDir: syncDir, setupToken: 'setup-123' });
   await new Promise((r) => srv.server.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${srv.server.address().port}`;
@@ -35,9 +35,9 @@ const api = async (method, p, { token, body } = {}) => {
   const r = await fetch(url + '/v1' + p, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, body: await r.json() };
 };
-/** A Dispatch installation: its own data folder, store and sync engine. */
+/** A Portside installation: its own data folder, store and sync engine. */
 function computer(name) {
-  const dir = tmp('dispatch-sync-' + name + '-');
+  const dir = tmp('portside-sync-' + name + '-');
   dirs.push(dir);
   const store = new Store(dir, { key: crypto.randomBytes(32) });
   const engine = new SyncEngine(store, { device: name });

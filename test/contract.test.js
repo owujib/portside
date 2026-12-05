@@ -181,7 +181,7 @@ before(async () => {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}/v1`;
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-contract-'));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portside-contract-'));
 });
 after(() => {
   server.close();

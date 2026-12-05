@@ -1,4 +1,4 @@
-# Dispatch sync server. No npm dependencies: only Node.js and its built-in SQLite.
+# Portside sync server. No npm dependencies: only Node.js and its built-in SQLite.
 FROM node:24-alpine
 WORKDIR /app
 COPY package.json db.js server.js main.js admin.js ./

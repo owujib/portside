@@ -2,10 +2,10 @@
 //
 //   npm run build && node scripts/docs-screenshots.mjs [--only name1,name2]
 //
-// It starts two throwaway Dispatch servers ("Alice" and "Bob") and a throwaway sync server, fills them with a
+// It starts two throwaway Portside servers ("Alice" and "Bob") and a throwaway sync server, fills them with a
 // demo "Payments API" collection served by a built-in mock server, then drives a headless Microsoft Edge or
 // Chrome over the DevTools protocol and saves 1440x900 PNGs. Nothing touches your real data.
-// Set DISPATCH_BROWSER to a Chromium-based browser binary if Edge/Chrome are not in the usual place.
+// Set PORTSIDE_BROWSER to a Chromium-based browser binary if Edge/Chrome are not in the usual place.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,13 +24,13 @@ const H = 900;
 const A = 4610; // Alice
 const B = 4611; // Bob
 const SYNC = 4810;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-docs-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portside-docs-'));
 const procs = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------- processes ----------------
 function start(name, args, env) {
-  const p = spawn(process.execPath, args, { cwd: root, env: { ...process.env, DISPATCH_NO_DPAPI: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, args, { cwd: root, env: { ...process.env, PORTSIDE_NO_DPAPI: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   p.stderr.on('data', (d) => process.env.DOCS_DEBUG && process.stderr.write(`[${name}] ${d}`));
   procs.push(p);
   return p;
@@ -47,7 +47,7 @@ async function waitHttp(url) {
 function findBrowser() {
   const pf = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean);
   const list = [
-    process.env.DISPATCH_BROWSER,
+    process.env.PORTSIDE_BROWSER,
     ...pf.map((p) => path.join(p, 'Microsoft', 'Edge', 'Application', 'msedge.exe')),
     ...pf.map((p) => path.join(p, 'Google', 'Chrome', 'Application', 'chrome.exe')),
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -58,7 +58,7 @@ function findBrowser() {
     '/usr/bin/microsoft-edge',
   ].filter(Boolean);
   const b = list.find((x) => fs.existsSync(x));
-  if (!b) throw new Error('No Chromium-based browser found: set DISPATCH_BROWSER');
+  if (!b) throw new Error('No Chromium-based browser found: set PORTSIDE_BROWSER');
   return b;
 }
 
@@ -181,7 +181,7 @@ const payments = [
   { id: 'pay_1041', amount: 1599, currency: 'EUR', status: 'succeeded', description: 'Order #1041', customer: 'cus_linus', created: '2026-11-20T08:51:47Z' },
 ];
 const COLLECTION = {
-  info: { name: 'Payments API', description: 'Demo API used in the Dispatch guide.\n\nAll requests go to the **Payments mock** server, so they work offline.', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+  info: { name: 'Payments API', description: 'Demo API used in the Portside guide.\n\nAll requests go to the **Payments mock** server, so they work offline.', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
   auth: { type: 'bearer', bearer: [{ key: 'token', value: '{{apiKey}}', type: 'string' }] },
   variable: [{ key: 'apiVersion', value: 'v1' }],
   item: [
@@ -300,8 +300,8 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
   console.log('Starting servers…');
   start('sync', ['sync-server/main.js'], { SYNC_DATA: path.join(tmp, 'sync'), SYNC_PORT: String(SYNC), SYNC_SETUP_TOKEN: '' });
-  start('alice', ['scripts/dev-preview.js'], { PORT: String(A), DISPATCH_DATA: path.join(tmp, 'alice') });
-  start('bob', ['scripts/dev-preview.js'], { PORT: String(B), DISPATCH_DATA: path.join(tmp, 'bob') });
+  start('alice', ['scripts/dev-preview.js'], { PORT: String(A), PORTSIDE_DATA: path.join(tmp, 'alice') });
+  start('bob', ['scripts/dev-preview.js'], { PORT: String(B), PORTSIDE_DATA: path.join(tmp, 'bob') });
   await Promise.all([waitHttp(`http://localhost:${SYNC}/v1/health`), waitHttp(`http://localhost:${A}/api/health`), waitHttp(`http://localhost:${B}/api/health`)]);
   const p = await browser();
 

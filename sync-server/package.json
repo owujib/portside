@@ -1,7 +1,7 @@
 {
-  "name": "dispatch-sync-server",
+  "name": "portside-sync-server",
   "version": "1.0.0",
-  "description": "Optional self-hosted sync server for Dispatch. No dependencies besides Node.js.",
+  "description": "Optional self-hosted sync server for Portside. No dependencies besides Node.js.",
   "private": true,
   "type": "module",
   "main": "main.js",

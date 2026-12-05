@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please **don't open a public issue** for security problems. Report them privately with GitHub's [private vulnerability reporting](https://github.com/owujib/self-rest/security/advisories/new) instead.
+Please **don't open a public issue** for security problems. Report them privately with GitHub's [private vulnerability reporting](https://github.com/owujib/portside/security/advisories/new) instead.
 
 Say what's affected, how to reproduce it, and what an attacker could do with it. You'll get a reply within a few days. Once a fix is out, you'll be credited in the release notes unless you'd rather not be.
 
@@ -10,7 +10,7 @@ Say what's affected, how to reproduce it, and what an attacker could do with it.
 
 Fixes go into the latest release. Please update before you report.
 
-## How Dispatch is built to be safe
+## How Portside is built to be safe
 
 - The app and its local server listen on `127.0.0.1` only by default, and the desktop app protects its API with a random per-launch token.
 - Secrets (secret variables, vault values, OAuth tokens, certificate passphrases) are encrypted at rest. On Windows the key is protected with DPAPI.

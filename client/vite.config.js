@@ -26,10 +26,10 @@ function branding() {
   // !important: beats the theme blocks in styles.css whatever order the stylesheets load in
   const css = `:root{--base-color-brand:${brand.accentColor}!important;--highlight-color-brand:${brand.accentHoverColor}!important;--accent-soft:rgba(${r},${g},${b},0.12)!important}:root[data-theme='light']{--accent-soft:rgba(${r},${g},${b},0.1)!important}`;
   return {
-    name: 'dispatch-branding',
+    name: 'portside-branding',
     transformIndexHtml: (html) =>
       html
-        .replace('<title>Dispatch</title>', `<title>${brand.productName.replace(/</g, '&lt;')}</title>`)
+        .replace('<title>Portside</title>', `<title>${brand.productName.replace(/</g, '&lt;')}</title>`)
         .replace("fill='%23ff6c37'", `fill='%23${brand.accentColor.slice(1)}'`)
         .replace('</head>', `<style id="brand">${css}</style></head>`),
     generateBundle() {

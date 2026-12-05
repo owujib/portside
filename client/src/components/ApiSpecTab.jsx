@@ -255,8 +255,8 @@ export default function ApiSpecTab({ collectionId }) {
             </button>
           </div>
           <p className="hint" style={{ marginTop: 16 }}>
-            In CI: <code>dispatch run "{col.name}"</code> checks responses too; add <code>--no-contract</code> to skip it, or <code>--spec openapi.yaml</code> to check a collection file
-            against a spec. <code>dispatch openapi "{col.name}" -o openapi.yaml</code> writes the collection as a spec.
+            In CI: <code>portside run "{col.name}"</code> checks responses too; add <code>--no-contract</code> to skip it, or <code>--spec openapi.yaml</code> to check a collection file
+            against a spec. <code>portside openapi "{col.name}" -o openapi.yaml</code> writes the collection as a spec.
           </p>
         </>
       ) : canEdit ? (

@@ -1,11 +1,11 @@
 {
-  "name": "dispatch",
+  "name": "portside",
   "version": "2.3.0",
   "description": "Self-hosted API client (Postman alternative) - local first, optional self-hosted sync",
   "private": true,
   "type": "module",
   "bin": {
-    "dispatch": "bin/cli.js"
+    "portside": "bin/cli.js"
   },
   "scripts": {
     "launch": "node scripts/launch.js",
@@ -20,7 +20,8 @@
     "docs:video": "node scripts/course-video.mjs",
     "docs:video2": "node scripts/whats-new-video.mjs",
     "site": "node scripts/serve-site.mjs",
-    "package": "node scripts/package-release.mjs"
+    "package": "node scripts/package-release.mjs",
+    "site:build": "node scripts/build-site.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",
@@ -65,5 +66,5 @@
     "node": ">=22.13"
   },
   "license": "MIT",
-  "author": "Dispatch"
+  "author": "Portside"
 }

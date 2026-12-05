@@ -1,6 +1,6 @@
-# Self-hosting Dispatch: guide for companies and administrators
+# Self-hosting Portside: guide for companies and administrators
 
-This guide is for the person who sets Dispatch up for others: an IT team rolling it out to employees, a team lead,
+This guide is for the person who sets Portside up for others: an IT team rolling it out to employees, a team lead,
 or a developer running it for a small group. It covers choosing a setup, installing and configuring it, the
 optional sync server, accounts, security, backups, upgrades and troubleshooting.
 
@@ -9,7 +9,7 @@ For using the app, see the [user guide](USER-GUIDE.md). To change its name, colo
 
 **Contents**
 
-1. [How Dispatch is built](#1-how-dispatch-is-built)
+1. [How Portside is built](#1-how-portside-is-built)
 2. [Choose a setup](#2-choose-a-setup)
 3. [Setup A: the desktop app for every employee](#3-setup-a-the-desktop-app-for-every-employee)
 4. [Setup B: run it from source](#4-setup-b-run-it-from-source)
@@ -24,11 +24,11 @@ For using the app, see the [user guide](USER-GUIDE.md). To change its name, colo
 
 ---
 
-## 1. How Dispatch is built
+## 1. How Portside is built
 
 ```
  ┌───────────── one computer ─────────────┐            ┌──────── optional, one per company ────────┐
- │  App window (UI)  ──►  Dispatch server  │──HTTPS──►  │  Dispatch sync server                     │
+ │  App window (UI)  ──►  Portside server  │──HTTPS──►  │  Portside sync server                     │
  │                       (sends requests,  │            │  accounts, organizations, teams,          │
  │                        runs scripts,     │            │  shared workspaces, change history        │
  │                        stores data)     │            │  (Node.js + SQLite, or Docker)            │
@@ -37,19 +37,19 @@ For using the app, see the [user guide](USER-GUIDE.md). To change its name, colo
                   └──► the APIs you test (internal or public)
 ```
 
-- **Dispatch** is a small Node.js server plus a web UI. The desktop app is the same thing packed into one file
+- **Portside** is a small Node.js server plus a web UI. The desktop app is the same thing packed into one file
   that opens its own window. Requests are sent from the server process, so there are no browser CORS limits,
   and proxies, client certificates and cookies work like in any HTTP client.
 - **Data** lives in one SQLite database per data folder. Secrets, history, saved responses and run results are
   encrypted with AES-256-GCM.
 - **The sync server** is a separate, optional program with no dependencies besides Node.js. It shares the
-  workspaces people choose to link. Without it, Dispatch never talks to anything except the APIs you call.
+  workspaces people choose to link. Without it, Portside never talks to anything except the APIs you call.
 
 ## 2. Choose a setup
 
 | | **A. Desktop app per employee** (recommended) | **B. From source** | **C. Shared team server** |
 | --- | --- | --- | --- |
-| What people run | `Dispatch.exe` / `Dispatch` | `npm run launch` | A web address in their browser |
+| What people run | `Portside.exe` / `Portside` | `npm run launch` | A web address in their browser |
 | Requests are sent from | Each person's computer | Each person's computer | The server |
 | Data | Private to each person | Private to each person | Shared by everyone with the team password |
 | Team sharing | Through the sync server (optional) | Through the sync server | Built in (one shared data set) |
@@ -67,16 +67,16 @@ Build on each operating system you support (a binary only runs on the OS it was 
 22.13 or newer from [nodejs.org](https://nodejs.org) on the build machine only.
 
 ```bash
-git clone <your copy of the repository> dispatch && cd dispatch
+git clone <your copy of the repository> portside && cd portside
 npm install
 npm run build:exe
 ```
 
 | OS | Output | Notes |
 | --- | --- | --- |
-| Windows | `release\Dispatch.exe` (about 90 MB) | Not code-signed: SmartScreen shows *Windows protected your PC* on first start. Sign it with your company certificate (for example `signtool sign`) before distributing to avoid this. |
-| macOS | `release/Dispatch` | Ad-hoc signed during the build, so it runs on the machine that built it. To distribute to other Macs, sign and notarize it with your Apple Developer ID. |
-| Linux | `release/Dispatch` | Runs as is; create a desktop launcher if you like. |
+| Windows | `release\Portside.exe` (about 90 MB) | Not code-signed: SmartScreen shows *Windows protected your PC* on first start. Sign it with your company certificate (for example `signtool sign`) before distributing to avoid this. |
+| macOS | `release/Portside` | Ad-hoc signed during the build, so it runs on the machine that built it. To distribute to other Macs, sign and notarize it with your Apple Developer ID. |
+| Linux | `release/Portside` | Runs as is; create a desktop launcher if you like. |
 
 To give it your company's name, colours and icon first, edit `branding.json` (see
 [CUSTOMIZING.md](CUSTOMIZING.md#1-branding-name-colours-icon)). The file name then follows the product name.
@@ -85,26 +85,26 @@ To give it your company's name, colours and icon first, edit `branding.json` (se
 
 - Nothing to install. Node.js is inside the binary.
 - A Chromium-based browser for the window: Microsoft Edge (built into Windows), Chrome, Brave, Chromium or
-  Vivaldi. Set `DISPATCH_BROWSER` to a browser binary to choose one. Without one, it opens the default browser.
+  Vivaldi. Set `PORTSIDE_BROWSER` to a browser binary to choose one. Without one, it opens the default browser.
 - Network access to the APIs people test (and to your proxy and sync server, if any).
 
 ### 3.3 Distribute it
 
-Copy the binary anywhere: a shared drive, your software deployment tool, `C:\Program Files\Dispatch\`. Each user
+Copy the binary anywhere: a shared drive, your software deployment tool, `C:\Program Files\Portside\`. Each user
 gets their own data automatically:
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| Data | `%APPDATA%\Dispatch\data` | `~/Library/Application Support/Dispatch/data` | `~/.local/share/Dispatch/data` |
-| Logs | `%LOCALAPPDATA%\Dispatch\logs\dispatch.log` | `~/Library/Caches/Dispatch/logs/dispatch.log` | `~/.cache/Dispatch/logs/dispatch.log` |
+| Data | `%APPDATA%\Portside\data` | `~/Library/Application Support/Portside/data` | `~/.local/share/Portside/data` |
+| Logs | `%LOCALAPPDATA%\Portside\logs\portside.log` | `~/Library/Caches/Portside/logs/portside.log` | `~/.cache/Portside/logs/portside.log` |
 | Key protection | the user's Windows account (DPAPI) | key file readable only by the user | key file readable only by the user |
 
-**Portable mode:** if a folder named `Dispatch Data` sits next to the binary, everything is stored there instead
+**Portable mode:** if a folder named `Portside Data` sits next to the binary, everything is stored there instead
 (useful on a USB stick or a per-project folder).
 
 ### 3.4 Pre-configure it for everyone (organization defaults)
 
-Put a file named **`dispatch-defaults.json` next to the binary** and every installation starts with your
+Put a file named **`portside-defaults.json` next to the binary** and every installation starts with your
 company's settings: proxy, company CA certificate, timeouts, and the sync server address. Users can still change
 any setting; what they have not changed follows the file, also when you update it later.
 
@@ -115,7 +115,7 @@ any setting; what they have not changed follows the file, also when you update i
     "certificates": { "ca": { "path": "C:/Corp/Certificates/root-ca.pem", "name": "Corp Root CA" } },
     "requestTimeout": 30000
   },
-  "syncServer": "https://dispatch-sync.corp.example"
+  "syncServer": "https://portside-sync.corp.example"
 }
 ```
 
@@ -140,22 +140,22 @@ npm install && npm run build && npm start
 ```
 
 On Windows you can double-click `start.cmd`; on macOS/Linux run `./start.sh`. Data goes to `./data` unless you
-set `DISPATCH_DATA`. The server only listens on `127.0.0.1`, so only this computer can use it.
+set `PORTSIDE_DATA`. The server only listens on `127.0.0.1`, so only this computer can use it.
 
 The command-line runner works from this folder for CI pipelines:
 
 ```bash
-npx dispatch run tests/payments.postman_collection.json -e tests/staging.postman_environment.json --reporter-json report.json
+npx portside run tests/payments.postman_collection.json -e tests/staging.postman_environment.json --reporter-json report.json
 ```
 
 ## 5. Setup C: one shared server for a team
 
-One Dispatch server that a team opens in the browser. Everyone shares the same workspaces, history and
+One Portside server that a team opens in the browser. Everyone shares the same workspaces, history and
 environments, requests go out from the server's network, and monitors keep running when people go home.
 
 **Know the trade-offs before choosing this:**
 
-- There is one shared password (`DISPATCH_AUTH`), not individual accounts: everyone can see and change everything,
+- There is one shared password (`PORTSIDE_AUTH`), not individual accounts: everyone can see and change everything,
   including the secrets stored in it. Use Setup A + the sync server when people need their own credentials.
 - Requests and scripts run **on the server**. Anyone with the password can make the server send requests to any
   address it can reach (including internal ones). Only give it to people you would give a shell on that network.
@@ -166,20 +166,20 @@ environments, requests go out from the server's network, and monitors keep runni
 On a Linux server with Node.js 22.13+:
 
 ```bash
-cd /opt/dispatch && npm install && npm run build
-HOST=127.0.0.1 PORT=4000 DISPATCH_AUTH='team:a-long-random-password' DISPATCH_DATA=/var/lib/dispatch npm start
+cd /opt/portside && npm install && npm run build
+HOST=127.0.0.1 PORT=4000 PORTSIDE_AUTH='team:a-long-random-password' PORTSIDE_DATA=/var/lib/portside npm start
 ```
 
 `HOST=127.0.0.1` keeps it reachable only through the reverse proxy on the same machine (recommended). To serve
 it directly on the network instead, use `HOST=0.0.0.0` and firewall the port. A server listening beyond
-`127.0.0.1` without `DISPATCH_AUTH` starts with a warning, and anyone who can reach it can use it: always set it.
+`127.0.0.1` without `PORTSIDE_AUTH` starts with a warning, and anyone who can reach it can use it: always set it.
 
 ### 5.2 HTTPS with a reverse proxy
 
 **Caddy** (gets and renews a certificate automatically) — `/etc/caddy/Caddyfile`:
 
 ```
-dispatch.corp.example {
+portside.corp.example {
     reverse_proxy 127.0.0.1:4000
 }
 ```
@@ -189,9 +189,9 @@ dispatch.corp.example {
 ```nginx
 server {
     listen 443 ssl;
-    server_name dispatch.corp.example;
-    ssl_certificate     /etc/ssl/dispatch.crt;
-    ssl_certificate_key /etc/ssl/dispatch.key;
+    server_name portside.corp.example;
+    ssl_certificate     /etc/ssl/portside.crt;
+    ssl_certificate_key /etc/ssl/portside.key;
     client_max_body_size 200m;                # file uploads in requests
 
     location / {
@@ -211,18 +211,18 @@ URLs (`/mock/...`) stay open without the password so other tools can call them.
 
 ### 5.3 Keep it running (systemd)
 
-`/etc/systemd/system/dispatch.service`:
+`/etc/systemd/system/portside.service`:
 
 ```ini
 [Unit]
-Description=Dispatch (shared team server)
+Description=Portside (shared team server)
 After=network.target
 
 [Service]
-User=dispatch
-WorkingDirectory=/opt/dispatch
-Environment=HOST=127.0.0.1 PORT=4000 DISPATCH_DATA=/var/lib/dispatch
-EnvironmentFile=/etc/dispatch.env          # contains DISPATCH_AUTH=team:...  (chmod 600)
+User=portside
+WorkingDirectory=/opt/portside
+Environment=HOST=127.0.0.1 PORT=4000 PORTSIDE_DATA=/var/lib/portside
+EnvironmentFile=/etc/portside.env          # contains PORTSIDE_AUTH=team:...  (chmod 600)
 ExecStart=/usr/bin/node server/index.js
 Restart=on-failure
 
@@ -231,12 +231,12 @@ WantedBy=multi-user.target
 ```
 
 ```bash
-sudo useradd --system --home /var/lib/dispatch dispatch && sudo mkdir -p /var/lib/dispatch && sudo chown dispatch /var/lib/dispatch
-sudo systemctl daemon-reload && sudo systemctl enable --now dispatch
+sudo useradd --system --home /var/lib/portside portside && sudo mkdir -p /var/lib/portside && sudo chown portside /var/lib/portside
+sudo systemctl daemon-reload && sudo systemctl enable --now portside
 ```
 
 On Linux the encryption key is a file in the data folder (`secret.key`, readable only by the service user). Keep
-it with the data in backups (see [9](#9-backups-and-restore)), or set `DISPATCH_SECRET_KEY` from your secret
+it with the data in backups (see [9](#9-backups-and-restore)), or set `PORTSIDE_SECRET_KEY` from your secret
 store to derive the key from a passphrase instead.
 
 ## 6. The sync server
@@ -258,10 +258,10 @@ cd sync-server
 sed -i 's/change-me/'"$(openssl rand -hex 16)"'/' docker-compose.yml
 # 2. start
 docker compose up -d
-docker compose logs -f     # "Dispatch sync server 1.0.0 on http://0.0.0.0:4800"
+docker compose logs -f     # "Portside sync server 1.0.0 on http://0.0.0.0:4800"
 ```
 
-The image runs as an unprivileged user, keeps its data in the `dispatch-sync-data` volume and has a health check.
+The image runs as an unprivileged user, keeps its data in the `portside-sync-data` volume and has a health check.
 It serves plain HTTP on port 4800: put the reverse proxy from [6.4](#64-https) in front of it, or mount a
 certificate and set `SYNC_TLS_CERT` / `SYNC_TLS_KEY`.
 
@@ -269,31 +269,31 @@ No need to build it yourself: each release also publishes the image to GitHub's 
 `linux/amd64` and `linux/arm64`:
 
 ```bash
-docker run -d --name dispatch-sync --restart unless-stopped -p 4800:4800 \
-  -e SYNC_SETUP_TOKEN="$(openssl rand -hex 16)" -v dispatch-sync-data:/data ghcr.io/owujib/dispatch-sync:latest
-docker inspect dispatch-sync --format '{{range .Config.Env}}{{println .}}{{end}}' | grep SYNC_SETUP_TOKEN   # the token you'll need
+docker run -d --name portside-sync --restart unless-stopped -p 4800:4800 \
+  -e SYNC_SETUP_TOKEN="$(openssl rand -hex 16)" -v portside-sync-data:/data ghcr.io/owujib/portside-sync:latest
+docker inspect portside-sync --format '{{range .Config.Env}}{{println .}}{{end}}' | grep SYNC_SETUP_TOKEN   # the token you'll need
 ```
 
 ### 6.3 Option 2: Node.js and systemd
 
 ```bash
-sudo mkdir -p /opt/dispatch-sync /var/lib/dispatch-sync
-sudo cp -r sync-server/* /opt/dispatch-sync/
-sudo useradd --system --home /var/lib/dispatch-sync dispatch-sync && sudo chown dispatch-sync /var/lib/dispatch-sync
+sudo mkdir -p /opt/portside-sync /var/lib/portside-sync
+sudo cp -r sync-server/* /opt/portside-sync/
+sudo useradd --system --home /var/lib/portside-sync portside-sync && sudo chown portside-sync /var/lib/portside-sync
 ```
 
-`/etc/systemd/system/dispatch-sync.service`:
+`/etc/systemd/system/portside-sync.service`:
 
 ```ini
 [Unit]
-Description=Dispatch sync server
+Description=Portside sync server
 After=network.target
 
 [Service]
-User=dispatch-sync
-WorkingDirectory=/opt/dispatch-sync
-Environment=SYNC_DATA=/var/lib/dispatch-sync SYNC_HOST=127.0.0.1 SYNC_PORT=4800
-EnvironmentFile=-/etc/dispatch-sync.env     # SYNC_SETUP_TOKEN=...  (chmod 600; remove after setup)
+User=portside-sync
+WorkingDirectory=/opt/portside-sync
+Environment=SYNC_DATA=/var/lib/portside-sync SYNC_HOST=127.0.0.1 SYNC_PORT=4800
+EnvironmentFile=-/etc/portside-sync.env     # SYNC_SETUP_TOKEN=...  (chmod 600; remove after setup)
 ExecStart=/usr/bin/node main.js
 Restart=on-failure
 
@@ -302,30 +302,30 @@ WantedBy=multi-user.target
 ```
 
 ```bash
-sudo systemctl daemon-reload && sudo systemctl enable --now dispatch-sync
-curl -s http://127.0.0.1:4800/v1/health     # {"ok":true,"server":"dispatch-sync",...,"setupNeeded":true}
+sudo systemctl daemon-reload && sudo systemctl enable --now portside-sync
+curl -s http://127.0.0.1:4800/v1/health     # {"ok":true,"server":"portside-sync",...,"setupNeeded":true}
 ```
 
-**On Windows Server:** install Node.js, copy `sync-server` to `C:\dispatch-sync`, and create a scheduled task that
+**On Windows Server:** install Node.js, copy `sync-server` to `C:\portside-sync`, and create a scheduled task that
 runs at system start-up as a service account: program `node.exe`, arguments `main.js`, start in
-`C:\dispatch-sync`, with the environment variables set for that account (`SYNC_DATA`, `SYNC_HOST`, `SYNC_PORT`,
+`C:\portside-sync`, with the environment variables set for that account (`SYNC_DATA`, `SYNC_HOST`, `SYNC_PORT`,
 `SYNC_TLS_CERT`, `SYNC_TLS_KEY`). Open the port in Windows Firewall.
 
 ### 6.4 HTTPS
 
 Always use HTTPS outside a lab: passwords and collections travel to this server. Either:
 
-- **Reverse proxy** (Caddy: `dispatch-sync.corp.example { reverse_proxy 127.0.0.1:4800 }`; nginx as in
+- **Reverse proxy** (Caddy: `portside-sync.corp.example { reverse_proxy 127.0.0.1:4800 }`; nginx as in
   [5.2](#52-https-with-a-reverse-proxy) with port 4800 and `client_max_body_size 25m`), or
 - **Direct TLS:** `SYNC_TLS_CERT=/etc/ssl/sync.crt SYNC_TLS_KEY=/etc/ssl/sync.key` (PEM files).
 
-If your certificate comes from a company CA, employees' Dispatch must trust it: add the CA in organization
+If your certificate comes from a company CA, employees' Portside must trust it: add the CA in organization
 defaults (`certificates.ca`) or in Settings › Certificates.
 
 ### 6.5 First-time setup
 
-1. Open Dispatch, click **Local only** in the status bar, then **Connect to a sync server**, enter
-   `https://dispatch-sync.corp.example` and press **Check**. It says *new server, no accounts yet*.
+1. Open Portside, click **Local only** in the status bar, then **Connect to a sync server**, enter
+   `https://portside-sync.corp.example` and press **Check**. It says *new server, no accounts yet*.
 2. Fill in the organization name, your name, the **setup token**, a user name and a password, then **Create
    account**. You are now the owner of the organization.
 
@@ -350,7 +350,7 @@ The sync server has its own accounts (user name and password). Single sign-on (S
 ![Members, roles and teams](images/30-sync-organization.png)
 
 **Add a person:** Organization › *Add a member*: user name, name, a first password you hand over to them, role.
-They sign in from their own Dispatch and should change the password in **Sync › Account**.
+They sign in from their own Portside and should change the password in **Sync › Account**.
 
 **Teams:** create teams (for example *Payments team*), tick members into them, then share workspaces with the
 team rather than with individuals.
@@ -404,7 +404,7 @@ node admin.js enable bob
 node admin.js sign-out carol                 # ends every session (e.g. a lost laptop)
 
 # with Docker
-docker compose exec dispatch-sync node admin.js users
+docker compose exec portside-sync node admin.js users
 ```
 
 Run it with the same `SYNC_DATA` as the server (the systemd unit's working directory and environment, or inside
@@ -412,10 +412,10 @@ the container).
 
 ## 8. Security checklist
 
-**Dispatch (every setup)**
+**Portside (every setup)**
 
 - [ ] Leave `HOST` at `127.0.0.1` for desktop and source setups. Only Setup C listens beyond it, always with
-      `DISPATCH_AUTH` and HTTPS.
+      `PORTSIDE_AUTH` and HTTPS.
 - [ ] Scripts run isolated (no file access, no programs, a time limit), but they can send network requests: only
       import collections from sources you trust.
 - [ ] Turn SSL verification off only per request and for tests; give people the company CA instead.
@@ -423,7 +423,7 @@ the container).
 
 **Sync server**
 
-- [ ] HTTPS only (reverse proxy or `SYNC_TLS_*`). Dispatch warns users about plain `http://` on the network.
+- [ ] HTTPS only (reverse proxy or `SYNC_TLS_*`). Portside warns users about plain `http://` on the network.
 - [ ] `SYNC_SETUP_TOKEN` set until the first account exists, then removed.
 - [ ] Listen on `127.0.0.1` behind the proxy, or firewall port 4800 to your network.
 - [ ] Back up `sync.db` (below) and protect the backups: they contain your collections.
@@ -438,7 +438,7 @@ sign-ins are slowed down after 5 attempts. Details: [SYNC.md › Security model]
 
 ## 9. Backups and restore
 
-### Dispatch data (each user, or the Setup C server)
+### Portside data (each user, or the Setup C server)
 
 - **Automatic:** a consistent copy of the database is made once a day (the last 5 are kept), before every upgrade
   and before a restore, in `<data folder>/backups`.
@@ -446,9 +446,9 @@ sign-ins are slowed down after 5 attempts. Details: [SYNC.md › Security model]
 - **Moving a user to a new computer:** export each workspace *with secrets* (Settings › Data, or File ›
   Workspaces and export) and import it on the new computer. On Windows, copying the data folder is not enough:
   the encryption key is protected by the user's Windows account and cannot be opened by another account or
-  machine. (With `DISPATCH_SECRET_KEY` set to the same value, a copied folder opens anywhere.)
+  machine. (With `PORTSIDE_SECRET_KEY` set to the same value, a copied folder opens anywhere.)
 - **Setup C server:** back up the whole data folder (database, `backups/`, `files/` and `secret.key`, or
-  your `DISPATCH_SECRET_KEY`). Without the key, the encrypted parts cannot be read.
+  your `PORTSIDE_SECRET_KEY`). Without the key, the encrypted parts cannot be read.
 
 ### Sync server
 
@@ -456,21 +456,21 @@ All its data is one SQLite database, `sync.db`, in `SYNC_DATA`.
 
 ```bash
 # online, consistent copy (sqlite3 command-line tool)
-sqlite3 /var/lib/dispatch-sync/sync.db ".backup '/backups/dispatch-sync-$(date +%F).db'"
+sqlite3 /var/lib/portside-sync/sync.db ".backup '/backups/portside-sync-$(date +%F).db'"
 
 # or stop, copy, start
-sudo systemctl stop dispatch-sync && cp /var/lib/dispatch-sync/sync.db* /backups/ && sudo systemctl start dispatch-sync
+sudo systemctl stop portside-sync && cp /var/lib/portside-sync/sync.db* /backups/ && sudo systemctl start portside-sync
 
 # Docker volume
-docker compose stop && docker run --rm -v dispatch-sync-data:/data -v "$PWD":/backup alpine tar czf /backup/sync-data.tgz -C /data . && docker compose start
+docker compose stop && docker run --rm -v portside-sync-data:/data -v "$PWD":/backup alpine tar czf /backup/sync-data.tgz -C /data . && docker compose start
 ```
 
 To restore, stop the server, put `sync.db` back in `SYNC_DATA` (remove any `sync.db-wal` / `sync.db-shm` next to
-it), and start it. Every Dispatch that syncs also keeps a full local copy of the workspaces it linked.
+it), and start it. Every Portside that syncs also keeps a full local copy of the workspaces it linked.
 
 ## 10. Upgrades
 
-**Dispatch:** replace the binary (or `git pull && npm install && npm run build` for source setups) and start it.
+**Portside:** replace the binary (or `git pull && npm install && npm run build` for source setups) and start it.
 The database is upgraded automatically on first start, after a backup labelled with the new schema version. An
 older version refuses to open a database upgraded by a newer one, instead of damaging it; restore the
 pre-upgrade backup if you need to go back.
@@ -486,8 +486,8 @@ Roll out the sync server first, then the desktop apps.
 
 | | URL | Answer |
 | --- | --- | --- |
-| Sync server | `GET /v1/health` | `{"ok":true,"server":"dispatch-sync","version":"1.0.0","protocol":1,"setupNeeded":false}` |
-| Dispatch (Setup B/C) | `GET /api/health` | `{"ok":true,"version":"2.0.0"}` |
+| Sync server | `GET /v1/health` | `{"ok":true,"server":"portside-sync","version":"1.0.0","protocol":1,"setupNeeded":false}` |
+| Portside (Setup B/C) | `GET /api/health` | `{"ok":true,"version":"2.0.0"}` |
 
 **Logs**
 
@@ -502,32 +502,32 @@ Roll out the sync server first, then the desktop apps.
 | Symptom | Cause and fix |
 | --- | --- |
 | *Windows protected your PC* on first start | The exe is not code-signed. *More info › Run anyway*, or sign it before distributing. |
-| The app opens in a normal browser tab | No Chromium-based browser found. Install Edge/Chrome, or set `DISPATCH_BROWSER`. |
-| *SSL error* for internal APIs | Distribute your CA in `dispatch-defaults.json` (`certificates.ca`). |
+| The app opens in a normal browser tab | No Chromium-based browser found. Install Edge/Chrome, or set `PORTSIDE_BROWSER`. |
+| *SSL error* for internal APIs | Distribute your CA in `portside-defaults.json` (`certificates.ca`). |
 | Internal APIs work, the internet does not (or the reverse) | Proxy settings: `proxy.url` and `proxy.bypass` in organization defaults. |
 | Sync: *Check* fails | Wrong address, port blocked, or the certificate is not trusted (company CA). Try `curl https://…/v1/health` from that computer. |
 | Sync: *Wrong setup token* | The token in the form must equal `SYNC_SETUP_TOKEN` on the server. |
 | Sync: *Too many failed sign-ins* | Throttling after 5 failures; wait, or reset the password with `admin.js`. |
 | Sync: *Signed out* for everyone | The server's database was replaced or restored: users sign in again. |
-| Setup C: browser keeps asking for the password | Wrong `DISPATCH_AUTH`, or the proxy strips the `Authorization` header. |
+| Setup C: browser keeps asking for the password | Wrong `PORTSIDE_AUTH`, or the proxy strips the `Authorization` header. |
 | Setup C: actions fail with *Cross-origin requests are not allowed* | The proxy does not pass the public host name: set `proxy_set_header Host $host` (nginx). |
-| *A database from a newer version* | Someone opened the data with an older Dispatch after upgrading. Use the newer version, or restore the pre-upgrade backup. |
-| *The database was damaged* notice | Dispatch set the damaged file aside and restored the newest healthy backup automatically; the notice says which. |
+| *A database from a newer version* | Someone opened the data with an older Portside after upgrading. Use the newer version, or restore the pre-upgrade backup. |
+| *The database was damaged* notice | Portside set the damaged file aside and restored the newest healthy backup automatically; the notice says which. |
 
 ## 12. Reference: settings, ports, files
 
-### Dispatch environment variables
+### Portside environment variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `4000` (desktop: a free port) | HTTP port |
-| `HOST` | `127.0.0.1` | Address to listen on. Anything else needs `DISPATCH_AUTH`. |
-| `DISPATCH_AUTH` | none | `user:password` for HTTP basic authentication of the whole UI and API (mock URLs stay open). Setup C. |
-| `DISPATCH_DATA` | `./data` (desktop: per-user folder) | Data folder |
-| `DISPATCH_DEFAULTS` | `dispatch-defaults.json` next to the exe, then in the data folder | Organization defaults file |
-| `DISPATCH_SECRET_KEY` | none | Derive the encryption key from this passphrase instead of the key file / DPAPI. Keep it in a secret store. |
-| `DISPATCH_NO_DPAPI` | unset | Windows: use a key file instead of DPAPI (for service accounts without a profile) |
-| `DISPATCH_BROWSER` | auto | Desktop app: path of the Chromium-based browser for the window |
+| `HOST` | `127.0.0.1` | Address to listen on. Anything else needs `PORTSIDE_AUTH`. |
+| `PORTSIDE_AUTH` | none | `user:password` for HTTP basic authentication of the whole UI and API (mock URLs stay open). Setup C. |
+| `PORTSIDE_DATA` | `./data` (desktop: per-user folder) | Data folder |
+| `PORTSIDE_DEFAULTS` | `portside-defaults.json` next to the exe, then in the data folder | Organization defaults file |
+| `PORTSIDE_SECRET_KEY` | none | Derive the encryption key from this passphrase instead of the key file / DPAPI. Keep it in a secret store. |
+| `PORTSIDE_NO_DPAPI` | unset | Windows: use a key file instead of DPAPI (for service accounts without a profile) |
+| `PORTSIDE_BROWSER` | auto | Desktop app: path of the Chromium-based browser for the window |
 
 ### Sync server environment variables
 
@@ -544,15 +544,15 @@ Roll out the sync server first, then the desktop apps.
 
 | Port | Who | Notes |
 | --- | --- | --- |
-| 4000 | Dispatch from source / Setup C | Desktop app: a free local port, not reachable from the network |
+| 4000 | Portside from source / Setup C | Desktop app: a free local port, not reachable from the network |
 | 4800 | Sync server | Behind HTTPS 443 in production |
 
-### Files in a Dispatch data folder
+### Files in a Portside data folder
 
 | Path | Content |
 | --- | --- |
-| `dispatch.db` (+ `-wal`, `-shm`) | Everything: workspaces, settings, history (encrypted parts inside) |
+| `portside.db` (+ `-wal`, `-shm`) | Everything: workspaces, settings, history (encrypted parts inside) |
 | `secret.key` | Encryption key (DPAPI-protected on Windows, owner-only file elsewhere) |
 | `backups/` | Automatic, manual and pre-upgrade copies of the database |
 | `files/` | Files uploaded into requests (form-data, binary bodies, certificates) |
-| `dispatch-defaults.json` | Optional organization defaults |
+| `portside-defaults.json` | Optional organization defaults |

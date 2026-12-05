@@ -1,13 +1,13 @@
-# Customizing Dispatch
+# Customizing Portside
 
-How to make Dispatch your own: your company's name, colours and icon, settings that every installation starts
+How to make Portside your own: your company's name, colours and icon, settings that every installation starts
 with, the look of the app, limits, and where to change behaviour in the code. Start with the first two sections:
 they need no programming.
 
 | I want to… | Where | Needs a rebuild |
 | --- | --- | --- |
 | Use our product name, colour and icon | [`branding.json`](#1-branding-name-colours-icon) | Yes |
-| Give everyone our proxy, CA certificate, timeouts and sync server | [`dispatch-defaults.json`](#2-organization-defaults) | No |
+| Give everyone our proxy, CA certificate, timeouts and sync server | [`portside-defaults.json`](#2-organization-defaults) | No |
 | Change colours beyond the accent, fonts, spacing | [Theme tokens](#3-look-and-feel) | Yes |
 | Change what a new workspace contains | [Starter content](#4-starter-content) | Depends |
 | Change limits (history size, backups, script timeout…) | [Limits](#5-limits-and-behaviour) | Yes |
@@ -51,7 +51,7 @@ npm run build:exe      # the desktop app, with the new name, icon and file prope
 
 The result, with the example above:
 
-![Dispatch rebuilt with "Acme API Studio" branding in blue](images/33-branding-example.png)
+![Portside rebuilt with "Acme API Studio" branding in blue](images/33-branding-example.png)
 
 The window icon and title, the Windows file properties and the folders follow:
 
@@ -60,20 +60,20 @@ release\AcmeAPIStudio.exe   ProductName: Acme API Studio · CompanyName: Acme Co
 %APPDATA%\Acme API Studio\data   %LOCALAPPDATA%\Acme API Studio\logs
 ```
 
-Some technical texts keep the name *Dispatch* on purpose: the *Dispatch sync server* (a separate component), the
-`dispatch` command-line runner, the `User-Agent` header (`Dispatch/2`, change `USER_AGENT` in `shared/model.js`
-if needed) and file names such as `dispatch.db` and `dispatch-defaults.json`.
+Some technical texts keep the name *Portside* on purpose: the *Portside sync server* (a separate component), the
+`portside` command-line runner, the `User-Agent` header (`Portside/2`, change `USER_AGENT` in `shared/model.js`
+if needed) and file names such as `portside.db` and `portside-defaults.json`.
 
 ## 2. Organization defaults
 
 A JSON file with the settings every installation starts with. Users can still change any of them in Settings;
 whatever they have not changed follows your file, also when you change it later. No rebuild needed.
 
-**Where Dispatch looks** (the first one found is used):
+**Where Portside looks** (the first one found is used):
 
-1. the path in the `DISPATCH_DEFAULTS` environment variable;
-2. `dispatch-defaults.json` **next to the desktop binary** (for example `C:\Program Files\Dispatch\`);
-3. `dispatch-defaults.json` in the data folder (Setups B and C).
+1. the path in the `PORTSIDE_DEFAULTS` environment variable;
+2. `portside-defaults.json` **next to the desktop binary** (for example `C:\Program Files\Portside\`);
+3. `portside-defaults.json` in the data folder (Setups B and C).
 
 **Example** with every option:
 
@@ -102,7 +102,7 @@ whatever they have not changed follows your file, also when you change it later.
       ]
     }
   },
-  "syncServer": "https://dispatch-sync.corp.example"
+  "syncServer": "https://portside-sync.corp.example"
 }
 ```
 
@@ -128,7 +128,7 @@ Notes:
   doubled backslashes in JSON.
 - The file is plain text: avoid putting passwords in it (for example proxy credentials). Users can enter their
   own in Settings, where they are encrypted.
-- A file with a JSON error is ignored and reported at the top of Settings, so Dispatch still starts.
+- A file with a JSON error is ignored and reported at the top of Settings, so Portside still starts.
 - Users see a note in Settings listing which settings come from the organization.
 
 ![Settings, which show a note when organization defaults apply](images/21-settings-general.png)
@@ -171,7 +171,7 @@ Change them, then `npm run build` (and `npm run build:exe`). The light theme scr
    window and always has the latest version.
 2. **Files to import:** export collections and environments (Postman v2.1 format) and publish them on your
    intranet or in a repository. Users import them with **File › Import** (also from a link).
-3. **A demo:** `examples/demo.postman_collection.json` targets Dispatch's built-in `/echo` endpoint and works
+3. **A demo:** `examples/demo.postman_collection.json` targets Portside's built-in `/echo` endpoint and works
    offline.
 
 ## 5. Limits and behaviour
@@ -248,8 +248,8 @@ node scripts/docs-screenshots.mjs --only 03-request-response,19-app-menu
 ```
 
 `docs-screenshots.mjs` starts throwaway servers with a demo collection, drives a headless Edge or Chrome
-(`DISPATCH_BROWSER` to choose one) and rewrites the PNGs, so the guides match your branding and version. It never
+(`PORTSIDE_BROWSER` to choose one) and rewrites the PNGs, so the guides match your branding and version. It never
 touches real data.
 
-**Keeping your changes when you upgrade Dispatch:** keep `branding.json` and `dispatch-defaults.json` in your own
+**Keeping your changes when you upgrade Portside:** keep `branding.json` and `portside-defaults.json` in your own
 repository (they are separate from the code), and keep code changes on a branch that you merge new releases into.

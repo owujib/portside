@@ -20,7 +20,7 @@ let alice, bob, carol, orgId, teamId, bobId, carolId, remoteId;
 const computers = [];
 
 before(async () => {
-  syncDir = tmp('dispatch-acl-sync-');
+  syncDir = tmp('portside-acl-sync-');
   srv = createSyncServer({ dataDir: syncDir });
   await new Promise((r) => srv.server.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${srv.server.address().port}`;
@@ -41,7 +41,7 @@ const api = async (method, p, { token, body } = {}) => {
   return { status: r.status, body: await r.json() };
 };
 function computer(name) {
-  const dir = tmp('dispatch-acl-' + name + '-');
+  const dir = tmp('portside-acl-' + name + '-');
   dirs.push(dir);
   const store = new Store(dir, { key: crypto.randomBytes(32) });
   const c = { name, store, engine: new SyncEngine(store, { device: name }), wid: store.listWorkspaces()[0].id };
@@ -173,7 +173,7 @@ test('unlinking removes collections you could only view or test', () => {
 });
 
 test('upgrading a sync server keeps existing collections open to the workspace', () => {
-  const dir = tmp('dispatch-acl-upgrade-');
+  const dir = tmp('portside-acl-upgrade-');
   dirs.push(dir);
   // a version 1 database: no collection access tables, one shared collection
   new SyncDb(dir).close();
@@ -190,12 +190,12 @@ test('upgrading a sync server keeps existing collections open to the workspace',
 });
 
 test('the app itself refuses to send or save for a role that does not allow it', async () => {
-  // a real Dispatch server signed in as Bob, with the Payments API as tester
+  // a real Portside server signed in as Bob, with the Payments API as tester
   await access(alice, 'pay', { mode: 'closed', grants: [{ type: 'user', principal: bobId, role: 'viewer' }] });
   const PORT = 4300 + Math.floor(Math.random() * 400);
-  const data = tmp('dispatch-acl-app-');
+  const data = tmp('portside-acl-app-');
   dirs.push(data);
-  const proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DISPATCH_DATA: data, DISPATCH_NO_DPAPI: '1' }, stdio: 'ignore' });
+  const proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), PORTSIDE_DATA: data, PORTSIDE_NO_DPAPI: '1' }, stdio: 'ignore' });
   const base = `http://127.0.0.1:${PORT}/api`;
   const call = async (method, p, body) => {
     const r = await fetch(base + p, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });

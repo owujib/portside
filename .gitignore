@@ -7,3 +7,5 @@ release/
 build/exe/
 
 sync-data/
+build/website/
+build/package/

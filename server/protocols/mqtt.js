@@ -84,7 +84,7 @@ export class MqttClient extends EventEmitter {
   constructor(url, { clientId, username, password, keepalive = 60, clean = true, will, verifySSL = true, headers = {} } = {}) {
     super();
     this.url = url;
-    this.opts = { clientId: clientId || `dispatch-${Math.random().toString(16).slice(2, 10)}`, username, password, keepalive, clean, will };
+    this.opts = { clientId: clientId || `portside-${Math.random().toString(16).slice(2, 10)}`, username, password, keepalive, clean, will };
     this.nextId = 1;
     this.inflight = new Map(); // packet id -> {kind, resolve, ...}
     this.incomingQos2 = new Set();

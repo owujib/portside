@@ -9,9 +9,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../server/store.js';
 
 const key = crypto.randomBytes(32);
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-persist-'));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'portside-persist-'));
 const rm = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-const rawDb = (dir) => ['dispatch.db', 'dispatch.db-wal'].map((f) => path.join(dir, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f).toString('latin1')).join('');
+const rawDb = (dir) => ['portside.db', 'portside.db-wal'].map((f) => path.join(dir, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f).toString('latin1')).join('');
 
 test('history, saved responses and runs are encrypted as whole records', () => {
   const dir = tmp();
@@ -56,7 +56,7 @@ test('a damaged database is set aside and the newest healthy backup is restored 
   s.backupNow('manual');
   s.close();
   // overwrite the middle of the file: header intact, pages garbage
-  const f = path.join(dir, 'dispatch.db');
+  const f = path.join(dir, 'portside.db');
   const buf = fs.readFileSync(f);
   crypto.randomFillSync(buf, 4096, Math.min(buf.length - 4096, 16384));
   fs.writeFileSync(f, buf);
@@ -97,9 +97,9 @@ test('restoring a backup swaps the data and keeps the current data as a backup',
   assert.equal(s.get(wid, 'collections', 'v1').name, 'Version one');
   assert.ok(s.backupInfo().some((b) => b.file === out.previousDataSavedAs && b.kind === 'before-restore'));
   // a damaged backup is refused
-  const bad = path.join(dir, 'backups', 'dispatch-1-broken.db');
+  const bad = path.join(dir, 'backups', 'portside-1-broken.db');
   fs.writeFileSync(bad, 'not a database');
-  assert.throws(() => s.restoreBackup('dispatch-1-broken.db'));
+  assert.throws(() => s.restoreBackup('portside-1-broken.db'));
   assert.equal(s.get(wid, 'collections', 'v1').name, 'Version one');
   s.close();
   rm(dir);

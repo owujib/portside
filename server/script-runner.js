@@ -11,8 +11,8 @@ const ROOT = path.resolve(HERE, '..');
 const SCOPES = ['globals', 'collection', 'environment', 'data', 'local'];
 const MEMORY_MB = 512;
 
-// set by desktop/entry.js when running inside the single-file Dispatch.exe
-const isSea = process.env.DISPATCH_SEA === '1';
+// set by desktop/entry.js when running inside the single-file Portside.exe
+const isSea = process.env.PORTSIDE_SEA === '1';
 
 let host = null; // { proc, ready: Promise, runs: Map }
 let nextRun = 1;
@@ -31,7 +31,7 @@ function startHost() {
         stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
         serialization: 'advanced',
         windowsHide: true,
-        env: minimalEnv({ DISPATCH_ROLE: 'script-host', NODE_OPTIONS: permission.join(' ') }),
+        env: minimalEnv({ PORTSIDE_ROLE: 'script-host', NODE_OPTIONS: permission.join(' ') }),
       })
     : fork(path.join(HERE, 'script-host.js'), [], {
         execArgv: [...permission, `--allow-fs-read=${ROOT}`],

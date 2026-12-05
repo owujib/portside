@@ -13,9 +13,9 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function findBrowser() {
   const pf = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean);
-  const list = [process.env.DISPATCH_BROWSER, ...pf.map((p) => path.join(p, 'Microsoft', 'Edge', 'Application', 'msedge.exe')), ...pf.map((p) => path.join(p, 'Google', 'Chrome', 'Application', 'chrome.exe')), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean);
+  const list = [process.env.PORTSIDE_BROWSER, ...pf.map((p) => path.join(p, 'Microsoft', 'Edge', 'Application', 'msedge.exe')), ...pf.map((p) => path.join(p, 'Google', 'Chrome', 'Application', 'chrome.exe')), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean);
   const b = list.find((x) => fs.existsSync(x));
-  if (!b) throw new Error('No Chromium-based browser found: set DISPATCH_BROWSER');
+  if (!b) throw new Error('No Chromium-based browser found: set PORTSIDE_BROWSER');
   return b;
 }
 

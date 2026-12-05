@@ -291,6 +291,6 @@ export function exportPostmanEnvironment(env, scope = 'environment') {
     values: env.values.map((v) => ({ key: v.key, value: initialOf(v), type: v.type === 'secret' ? 'secret' : 'default', enabled: v.enabled !== false })),
     _postman_variable_scope: scope,
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'Dispatch/2',
+    _postman_exported_using: 'Portside/2',
   };
 }

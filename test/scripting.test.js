@@ -44,7 +44,7 @@ test('pm.request.url, pm.response and pm.execution helpers', async () => {
       pm.expect(tv4.error.message).to.include('id');
       pm.expect(require('path').basename('/a/b.txt')).to.equal('b.txt');
       pm.expect(() => require('moment')).to.throw(/not bundled/);
-      pm.expect(() => pm.require('@team/pkg')).to.throw(/not available in Dispatch/);
+      pm.expect(() => pm.require('@team/pkg')).to.throw(/not available in Portside/);
     });
   `);
   assert.deepEqual(out.errors, []);

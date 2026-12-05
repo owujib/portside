@@ -115,7 +115,7 @@ export default function RequestEditor({ tab }) {
     }
   };
 
-  // Postman-style hidden headers: what Dispatch adds unless a header with the same name is set above
+  // Postman-style hidden headers: what Portside adds unless a header with the same name is set above
   const autoHeaders = useMemo(() => {
     const has = (n) => draft.headers.some((h) => h.enabled !== false && h.key.toLowerCase() === n);
     const ct = { raw: { json: 'application/json', xml: 'application/xml', html: 'text/html', javascript: 'application/javascript', text: 'text/plain' }[draft.body.rawLang], urlencoded: 'application/x-www-form-urlencoded', formdata: 'multipart/form-data; boundary=<calculated when request is sent>', graphql: 'application/json', binary: 'application/octet-stream' }[draft.body.mode];
@@ -162,8 +162,8 @@ export default function RequestEditor({ tab }) {
       e.detail.handled = true;
       sendRef.current();
     };
-    window.addEventListener('dispatch:send', onSend);
-    return () => window.removeEventListener('dispatch:send', onSend);
+    window.addEventListener('portside:send', onSend);
+    return () => window.removeEventListener('portside:send', onSend);
   }, [tab.id]);
   const keyDown = (e) => {
     if (e.key === 'Enter') {

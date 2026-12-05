@@ -1,5 +1,5 @@
 # Publishes the sync server image to GitHub's container registry on every version tag:
-#   docker run -d -p 4800:4800 -v dispatch-sync:/data ghcr.io/<owner>/dispatch-sync:latest
+#   docker run -d -p 4800:4800 -v portside-sync:/data ghcr.io/<owner>/portside-sync:latest
 name: Sync server image
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/dispatch-sync
+          images: ghcr.io/${{ github.repository_owner }}/portside-sync
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

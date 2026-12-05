@@ -18,7 +18,7 @@ const computers = [];
 let srv, url, syncDir, remoteId, alice, bob, orgId;
 
 before(async () => {
-  syncDir = tmp('dispatch-review-sync-');
+  syncDir = tmp('portside-review-sync-');
   srv = createSyncServer({ dataDir: syncDir });
   await new Promise((r) => srv.server.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${srv.server.address().port}`;
@@ -38,7 +38,7 @@ const api = async (method, p, { token, body } = {}) => {
   return { status: r.status, body: await r.json() };
 };
 function computer(name) {
-  const dir = tmp('dispatch-review-' + name + '-');
+  const dir = tmp('portside-review-' + name + '-');
   dirs.push(dir);
   const store = new Store(dir, { key: crypto.randomBytes(32) });
   const c = { name, store, engine: new SyncEngine(store, { device: name }), wid: store.listWorkspaces()[0].id };

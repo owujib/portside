@@ -1,13 +1,13 @@
 {
   "info": {
-    "name": "Dispatch Pro Course",
-    "description": "Companion collection of docs/PRO-COURSE.md. Every request goes to Dispatch's built-in `/echo` endpoint, which answers with exactly what it received, so you can see what Dispatch sends and everything works offline.\n\nUse it with the **Pro Course (local)** environment (`examples/pro-course.postman_environment.json`) and, for lesson 6, the data file `examples/pro-course-data.csv`.",
+    "name": "Portside Pro Course",
+    "description": "Companion collection of docs/PRO-COURSE.md. Every request goes to Portside's built-in `/echo` endpoint, which answers with exactly what it received, so you can see what Portside sends and everything works offline.\n\nUse it with the **Pro Course (local)** environment (`examples/pro-course.postman_environment.json`) and, for lesson 6, the data file `examples/pro-course-data.csv`.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "courseName",
-      "value": "Dispatch Pro Course"
+      "value": "Portside Pro Course"
     },
     {
       "key": "name",

@@ -76,7 +76,7 @@ test('a hand-made collection becomes operations, parameters, bodies and response
   assert.deepEqual(doc.paths['/health'].get.security, [], 'a request without auth says so');
 });
 
-test('the export is a spec Dispatch reads back: same operations, and responses pass its contract checks', () => {
+test('the export is a spec Portside reads back: same operations, and responses pass its contract checks', () => {
   const c = handMade();
   const text = toYaml(exportOpenApi(c).doc);
   const doc = parseSpec(text);
@@ -127,11 +127,11 @@ test('paths: :vars, {{vars}} and literal hosts', () => {
   assert.deepEqual(pathOf('{{host}}', []), { path: '/', names: [] });
 });
 
-test('dispatch openapi writes the spec from the command line', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-oas-'));
+test('portside openapi writes the spec from the command line', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portside-oas-'));
   try {
-    const file = path.join(dir, 'todo.dispatch.json');
-    fs.writeFileSync(file, JSON.stringify({ dispatch: 1, collections: [handMade()], environments: [] }));
+    const file = path.join(dir, 'todo.portside.json');
+    fs.writeFileSync(file, JSON.stringify({ portside: 1, collections: [handMade()], environments: [] }));
     const out = path.join(dir, 'openapi.json');
     execFileSync(process.execPath, ['bin/cli.js', 'openapi', file, '-o', out], { stdio: 'pipe' });
     const doc = JSON.parse(fs.readFileSync(out, 'utf8'));

@@ -14,7 +14,7 @@ export const ZOOM = {
   set(z) {
     LS.set('uiZoom', z);
     ZOOM.apply();
-    window.dispatchEvent(new Event('dispatch:zoom'));
+    window.dispatchEvent(new Event('portside:zoom'));
   },
   step(d) {
     const z = ZOOM.get();

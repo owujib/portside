@@ -17,8 +17,8 @@ function dpapi(op, b64) {
 }
 
 /** Loads (or creates) the data key stored next to the database. */
-export function loadKey(dir, { useDpapi = process.platform === 'win32' && !process.env.DISPATCH_NO_DPAPI } = {}) {
-  if (process.env.DISPATCH_SECRET_KEY) return crypto.createHash('sha256').update(process.env.DISPATCH_SECRET_KEY).digest();
+export function loadKey(dir, { useDpapi = process.platform === 'win32' && !process.env.PORTSIDE_NO_DPAPI } = {}) {
+  if (process.env.PORTSIDE_SECRET_KEY) return crypto.createHash('sha256').update(process.env.PORTSIDE_SECRET_KEY).digest();
   const file = path.join(dir, 'secret.key');
   if (fs.existsSync(file)) {
     const j = JSON.parse(fs.readFileSync(file, 'utf8'));

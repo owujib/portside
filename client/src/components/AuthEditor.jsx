@@ -293,7 +293,7 @@ function OAuth2({ auth, set }) {
         u.searchParams.set('code_challenge', pkce.challenge);
         u.searchParams.set('code_challenge_method', auth.challengeAlgorithm === 'plain' ? 'plain' : 'S256');
       }
-      const popup = window.open(u.href, 'dispatch-oauth', 'width=520,height=720');
+      const popup = window.open(u.href, 'portside-oauth', 'width=520,height=720');
       if (!popup) throw new Error('Popup blocked. Allow popups for this page.');
       const data = await new Promise((resolve, reject) => {
         const timer = setInterval(() => {
@@ -304,7 +304,7 @@ function OAuth2({ auth, set }) {
           }
         }, 500);
         function onMsg(e) {
-          if (e.origin !== location.origin || e.data?.type !== 'dispatch-oauth') return;
+          if (e.origin !== location.origin || e.data?.type !== 'portside-oauth') return;
           clearInterval(timer);
           window.removeEventListener('message', onMsg);
           resolve(e.data);

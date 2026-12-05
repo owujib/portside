@@ -1,4 +1,4 @@
-// Optional sync with a self-hosted Dispatch sync server (sync-server/, protocol in docs/SYNC.md).
+// Optional sync with a self-hosted Portside sync server (sync-server/, protocol in docs/SYNC.md).
 // Nothing here runs unless the user connects to a server AND links a workspace: every workspace is local
 // and private until then. Only collections, environments, globals and change requests are synced; history, responses,
 // cookies, the vault, mocks and monitors stay on this computer.
@@ -92,8 +92,8 @@ export class SyncEngine {
   async probe(server) {
     server = SyncEngine.normalizeServer(server);
     const h = await this.call(server, 'GET', '/health');
-    if (h?.server !== 'dispatch-sync') throw new SyncError('That address is not a Dispatch sync server');
-    if (h.protocol !== PROTOCOL) throw new SyncError(`The server speaks sync protocol ${h.protocol}; this Dispatch needs ${PROTOCOL}`);
+    if (h?.server !== 'portside-sync' && h?.server !== 'dispatch-sync' /* servers from before the rename */) throw new SyncError('That address is not a Portside sync server');
+    if (h.protocol !== PROTOCOL) throw new SyncError(`The server speaks sync protocol ${h.protocol}; this Portside needs ${PROTOCOL}`);
     return { ...h, server, insecure: server.startsWith('http://') && !/^http:\/\/(localhost|127\.|\[::1\])/.test(server) };
   }
   /** Signs in (or, on a new server, creates the first account and organization). The password is not kept. */

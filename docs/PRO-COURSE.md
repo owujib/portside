@@ -1,23 +1,23 @@
-# Dispatch Pro Course
+# Portside Pro Course
 
 A hands-on course that takes you from your first request to working like a pro: organizing APIs, variables and
 environments, authentication, scripts, automated testing, mock servers, debugging, teamwork and speed.
 
 **How it works.** Each lesson explains an idea, shows how to do it, and ends with an exercise and pro tips. You
-practise on a ready-made collection, **Dispatch Pro Course**, whose requests all go to Dispatch's built-in `/echo`
-endpoint. `/echo` answers with exactly what it received, so you always see what Dispatch really sent, and
-everything works offline. Every script in this course is in that collection and is run by Dispatch's automated
+practise on a ready-made collection, **Portside Pro Course**, whose requests all go to Portside's built-in `/echo`
+endpoint. `/echo` answers with exactly what it received, so you always see what Portside really sent, and
+everything works offline. Every script in this course is in that collection and is run by Portside's automated
 tests, so all of it works as written.
 
-> 🎬 **Prefer to watch first?** [The Pro Course video](video/dispatch-pro-course.webm) walks through the main
+> 🎬 **Prefer to watch first?** [The Pro Course video](video/portside-pro-course.webm) walks through the main
 > lessons in about six minutes, with captions. It plays in any modern browser (drag the file into a tab).
-> [Part 2, what's new](video/dispatch-whats-new.webm) shows the features added since: OpenAPI specs that stay in
+> [Part 2, what's new](video/portside-whats-new.webm) shows the features added since: OpenAPI specs that stay in
 > sync, export to OpenAPI, Socket.IO, MQTT and gRPC, and forks with change requests.
 
 **Lessons**
 
 0. [Set up the course](#0-set-up-the-course) (5 min)
-1. [How Dispatch thinks](#1-how-dispatch-thinks) (5 min)
+1. [How Portside thinks](#1-how-portside-thinks) (5 min)
 2. [Requests, fast](#2-requests-fast) (10 min)
 3. [Variables and environments](#3-variables-and-environments) (15 min)
 4. [Authentication done right](#4-authentication-done-right) (15 min)
@@ -35,16 +35,16 @@ tests, so all of it works as written.
 
 ## 0. Set up the course
 
-You need Dispatch running (the desktop app, or `npm run launch` in the source folder; see the
+You need Portside running (the desktop app, or `npm run launch` in the source folder; see the
 [user guide](USER-GUIDE.md#1-install-and-start)).
 
 1. **Import the course.** Press **Ctrl+O**, choose **File**, and select these two files from the `examples` folder
-   of Dispatch:
-   - `pro-course.postman_collection.json` → the **Dispatch Pro Course** collection
+   of Portside:
+   - `pro-course.postman_collection.json` → the **Portside Pro Course** collection
    - `pro-course.postman_environment.json` → the **Pro Course (local)** environment
 2. **Select the environment** in the selector at the top right: *Pro Course (local)*.
-3. **Point it at your Dispatch.** The environment's `baseUrl` is `http://localhost:4000`, which is right when you
-   run Dispatch from source. In the desktop app, Dispatch uses another port: open **Help › About**, press
+3. **Point it at your Portside.** The environment's `baseUrl` is `http://localhost:4000`, which is right when you
+   run Portside from source. In the desktop app, Portside uses another port: open **Help › About**, press
    **Copy** next to *Address* (for example `http://127.0.0.1:53111`), and paste it as the **current value** of
    `baseUrl` in the environment (Environments › *Pro Course (local)*, then **Save**). (Any other API you can reach works too, but the exercises expect `/echo`.)
 4. **Check it.** Open *01 Basics › Get users (query params)* and press **Ctrl+Enter**. You should see `200 OK`
@@ -52,7 +52,7 @@ You need Dispatch running (the desktop app, or `npm run launch` in the source fo
 
 ![The course collection: a request, its response and its tests](images/03-request-response.png)
 
-## 1. How Dispatch thinks
+## 1. How Portside thinks
 
 Five ideas explain almost everything:
 
@@ -64,7 +64,7 @@ Five ideas explain almost everything:
 | **Variables** | `{{name}}` anywhere. Each value comes from the closest scope: *local (script) › data file › environment › collection › globals*. |
 | **Draft vs saved** | Editing a request changes a draft (a dot on the tab). **Ctrl+S** saves it into the collection. Drafts survive restarts, so you never lose work, but only saved requests are shared, run or exported. |
 
-Requests are sent by Dispatch's own engine on your computer, not by a browser: there are no CORS limits, and
+Requests are sent by Portside's own engine on your computer, not by a browser: there are no CORS limits, and
 proxies, certificates and cookies behave like any HTTP client.
 
 ## 2. Requests, fast
@@ -220,7 +220,7 @@ pm.variables.set('region', res.json().query.region);
 **Chain requests:** one request's test stores an id (`pm.collectionVariables.set('orderId', pm.response.json().id)`),
 the next uses `{{orderId}}` in its URL.
 
-**When a script breaks**, the request is not sent and Dispatch tells you where: *Pre-request script · Signed
+**When a script breaks**, the request is not sent and Portside tells you where: *Pre-request script · Signed
 webhook · line 3*, with a link that opens the script at that line. Scripts run in a separate, locked-down process
 (no access to your files) and are stopped if they never end.
 
@@ -286,7 +286,7 @@ These work in the runner.
 
 Every run is kept in the collection's **Runs** tab; **Export results** saves a JSON report.
 
-**Monitors** run a collection on a schedule while Dispatch is running, with a history and response-time chart:
+**Monitors** run a collection on a schedule while Portside is running, with a history and response-time chart:
 a cheap uptime and regression check for staging.
 
 ### In CI: the command line
@@ -301,26 +301,26 @@ node bin/cli.js run tests/payments.postman_collection.json \
   --reporter-json results.json
 ```
 
-A GitHub Actions job (your API tests, with Dispatch checked out next to them):
+A GitHub Actions job (your API tests, with Portside checked out next to them):
 
 ```yaml
 - uses: actions/checkout@v4
 - uses: actions/checkout@v4
-  with: { repository: your-org/dispatch, path: dispatch }
+  with: { repository: your-org/portside, path: portside }
 - uses: actions/setup-node@v4
   with: { node-version: 24 }
 - run: npm ci --omit=dev
-  working-directory: dispatch
-- run: node dispatch/bin/cli.js run tests/payments.postman_collection.json -e tests/staging.postman_environment.json --env-var apiKey="${{ secrets.STAGING_API_KEY }}" --reporter-json results.json
+  working-directory: portside
+- run: node portside/bin/cli.js run tests/payments.postman_collection.json -e tests/staging.postman_environment.json --env-var apiKey="${{ secrets.STAGING_API_KEY }}" --reporter-json results.json
 ```
 
-Export collections and environments from Dispatch (right-click › *Export*) into your repository, and pass secrets
+Export collections and environments from Portside (right-click › *Export*) into your repository, and pass secrets
 with `--env-var` from your CI's secret store, never in the files.
 
 > **Exercise 6.** Right-click **04 Testing** › *Run folder*, pick the course environment, select
 > `pro-course-data.csv` as the data file, and run. Watch *Data-driven signup* run once per row (the third row
 > expects 422), *Poll until ready* repeat itself three times, and every test pass. Then, in a terminal in the
-> Dispatch folder, run the whole course from the command line:
+> Portside folder, run the whole course from the command line:
 >
 > ```bash
 > node bin/cli.js run examples/pro-course.postman_collection.json -e examples/pro-course.postman_environment.json -d examples/pro-course-data.csv
@@ -371,7 +371,7 @@ the real API is ready, or when it is down.
 | Works in the browser, not here? | Proxy (**Settings › Proxy**) or a company certificate (**Settings › Certificates**) |
 | A clean reproduction for someone else | **Ctrl+Shift+C** (copy as cURL) or the `</>` snippet |
 
-When a request cannot be sent, Dispatch says why (connection refused, host not found, timeout, certificate problem,
+When a request cannot be sent, Portside says why (connection refused, host not found, timeout, certificate problem,
 script error) and what to try, with **Retry**.
 
 > **Exercise 8.** Run *05 Debugging › Visualize as a table*: open the **Visualize** tab of the response (a table

@@ -10,22 +10,29 @@ import { Marked } from 'marked';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const docs = path.join(root, 'docs');
 const out = path.join(docs, 'site');
-let brand = { productName: 'Dispatch', accentColor: '#ff6c37' };
+let brand = { productName: 'Portside', accentColor: '#ff6c37' };
 try {
   brand = { ...brand, ...JSON.parse(fs.readFileSync(path.join(root, 'branding.json'), 'utf8')) };
 } catch {}
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 
+const REPO_URL = 'https://github.com/owujib/portside';
 const PAGES = [
   { file: 'README.md', html: 'index.html', title: 'Overview', icon: 'home' },
+  { file: 'GETTING-STARTED.md', html: 'getting-started.html', title: 'Getting started', icon: 'start' },
+  { file: 'FEATURES.md', html: 'features.html', title: 'Feature tour', icon: 'star' },
   { file: 'USER-GUIDE.md', html: 'user-guide.html', title: 'User guide', icon: 'user' },
   { file: 'PRO-COURSE.md', html: 'pro-course.html', title: 'Pro course', icon: 'play' },
+  { file: 'FAQ.md', html: 'faq.html', title: 'FAQ', icon: 'help' },
   { file: 'SELF-HOSTING.md', html: 'self-hosting.html', title: 'Self-hosting', icon: 'server' },
   { file: 'CUSTOMIZING.md', html: 'customizing.html', title: 'Customizing', icon: 'brush' },
   { file: 'SYNC.md', html: 'sync.html', title: 'Sync reference', icon: 'sync' },
   { file: 'QA-REPORT.md', html: 'qa-report.html', title: 'QA report', icon: 'check' },
 ];
 const ICONS = {
+  start: 'M5 12h14M13 6l6 6-6 6',
+  star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
+  help: 'M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17h.01',
   home: 'M3 11l9-8 9 8M5 9v11h14V9',
   user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
@@ -43,7 +50,7 @@ const mdToHtml = (href) => {
   const page = PAGES.find((x) => x.file === p);
   if (page) return page.html + (a ? '#' + a : '');
   if (/^(images|video)\//.test(p)) return '../' + href;
-  if (!/^[a-z]+:/i.test(p) && p && !p.startsWith('#')) return '../../' + href.replace(/^\.\//, ''); // files elsewhere in the repo
+  if (!/^[a-z]+:/i.test(p) && p && !p.startsWith('#')) return REPO_URL + '/blob/main/' + href.replace(/^(\.\.?\/)+/, ''); // files elsewhere in the repo: on GitHub
   return href;
 };
 
@@ -105,6 +112,7 @@ a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 header.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:16px;height:56px;padding:0 20px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:650;color:var(--fg);white-space:nowrap}.brand:hover{text-decoration:none}
 .brand .logo{width:26px;height:26px;border-radius:50%;background:var(--accent);display:grid;place-items:center;color:#fff}
+.site-link{color:var(--fg2);font-weight:550;font-size:14px;padding:6px 10px;border-radius:8px;white-space:nowrap}.site-link:hover{color:var(--fg);background:var(--bg3);text-decoration:none}.site-link.dl{background:var(--accent);color:#fff}.site-link.dl:hover{color:#fff;background:var(--accent);filter:brightness(1.08)}
 .brand small{font-weight:500;color:var(--fg3);font-size:12px}
 .search{position:relative;margin-left:auto;width:min(340px,40vw)}
 .search input{width:100%;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--bg2);color:var(--fg);padding:0 12px 0 34px;font:inherit;font-size:14px}
@@ -238,7 +246,7 @@ function layout(page, body, toc, title, index) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · ${esc(brand.productName)} docs</title>
 <meta name="description" content="${esc(brand.productName)} documentation: ${esc(page.title)}">
-<link rel="icon" href="../../client/public/icon.png">
+<link rel="icon" href="icon.png">
 <style>${CSS}</style>
 </head>
 <body>
@@ -246,6 +254,7 @@ function layout(page, body, toc, title, index) {
   <button class="icon-btn menu-btn" id="menu" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
   <a class="brand" href="index.html"><span class="logo"><svg width="14" height="14" viewBox="0 0 32 32"><path d="M9 16h11l-4-4m4 4l-4 4" stroke="white" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>${esc(brand.productName)} <small>docs · v${esc(version)}</small></a>
   <div class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Search the docs  ( / )" autocomplete="off" aria-label="Search the docs"><div class="results" role="listbox"></div></div>
+  <a class="site-link" href="../">Website</a><a class="site-link dl" href="../#download">Download</a>
   <button class="icon-btn" id="theme" aria-label="Switch light or dark theme"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
 </header>
 <div class="layout">
@@ -282,6 +291,7 @@ function cards() {
 }
 
 fs.mkdirSync(out, { recursive: true });
+fs.copyFileSync(path.join(root, 'client', 'public', 'icon.png'), path.join(out, 'icon.png'));
 const rendered = PAGES.map((p) => ({ p, ...render(fs.readFileSync(path.join(docs, p.file), 'utf8')) }));
 // search index: one entry per section, with its text
 const index = [];

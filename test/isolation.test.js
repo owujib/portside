@@ -52,7 +52,7 @@ test('variables, request changes, logs and pm.sendRequest cross the process boun
 });
 
 test('escaping the vm sandbox cannot write files or start programs', async () => {
-  const target = path.join(os.tmpdir(), `dispatch-escape-${process.pid}.txt`);
+  const target = path.join(os.tmpdir(), `portside-escape-${process.pid}.txt`);
   const out = await runScript(
     `const proc = this.constructor.constructor('return process')();
      let wrote = 'no', spawned = 'no';

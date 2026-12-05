@@ -1,8 +1,8 @@
-// Records the Pro Course video (docs/video/dispatch-pro-course.webm) from the real app.
+// Records the Pro Course video (docs/video/portside-pro-course.webm) from the real app.
 //
 //   npm run build && node scripts/course-video.mjs [--no-voice] [--out <file.webm>] [--frames <dir>]
 //
-// 1. Starts a throwaway Dispatch server and drives a headless Edge/Chrome through the course (docs/PRO-COURSE.md):
+// 1. Starts a throwaway Portside server and drives a headless Edge/Chrome through the course (docs/PRO-COURSE.md):
 //    import, send, variables, auth, scripts, tests with a data file, mock server, debugging, shortcuts.
 // 2. Narration: Windows' built-in speech voices (System.Speech), when available; captions are always shown.
 // 3. Renders the frames, captions, highlights and narration on a canvas in the same browser and records it with
@@ -19,11 +19,11 @@ const arg = (name) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? process.argv[i + 1] : null;
 };
-const outFile = path.resolve(root, arg('--out') || 'docs/video/dispatch-pro-course.webm');
+const outFile = path.resolve(root, arg('--out') || 'docs/video/portside-pro-course.webm');
 const VOICE = !process.argv.includes('--no-voice') && process.platform === 'win32';
 const PORT = 4620;
 const BASE = `http://localhost:${PORT}`;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-video-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portside-video-'));
 const procs = [];
 
 
@@ -54,13 +54,13 @@ async function record() {
   // a sidebar section; clicking the one already open would collapse the sidebar
   const rail = (name) => p.eval(`(() => { const b = __f('.rail-btn', ${JSON.stringify(name)}); if (b && !b.classList.contains('active')) b.click(); })()`).then(() => sleep(400));
 
-  card('Dispatch Pro Course', 'From your first request to automated API testing', 'Welcome to the Dispatch Pro Course. In a few minutes you will see how to organize APIs, use variables and environments, authenticate, script, test and debug like a pro.');
+  card('Portside Pro Course', 'From your first request to automated API testing', 'Welcome to the Portside Pro Course. In a few minutes you will see how to organize APIs, use variables and environments, authenticate, script, test and debug like a pro.');
 
   // ---- 0 setup
   await p.goto(BASE + '/');
-  await shot(p, L(0, 'Set up'), 'This is Dispatch on first start: an empty workspace. The course comes as a ready-made collection and environment in the examples folder.', ['.empty, .panel', null]);
+  await shot(p, L(0, 'Set up'), 'This is Portside on first start: an empty workspace. The course comes as a ready-made collection and environment in the examples folder.', ['.empty, .panel', null]);
   await p.click('button', 'Import');
-  await shot(p, L(0, 'Set up'), 'Press Control O, or the Import button, and choose the two course files. Dispatch also imports Postman, OpenAPI, Insomnia, HAR and cURL.', ['.modal', null]);
+  await shot(p, L(0, 'Set up'), 'Press Control O, or the Import button, and choose the two course files. Portside also imports Postman, OpenAPI, Insomnia, HAR and cURL.', ['.modal', null]);
   await p.chooseFiles([ex('pro-course.postman_collection.json'), ex('pro-course.postman_environment.json')], () => p.mouseClick('.modal label', 'Choose files'));
   await p.waitFor("!document.querySelector('.modal')");
   // the environment points at this server
@@ -68,7 +68,7 @@ async function record() {
   await p.goto(BASE + '/');
   await p.click('.env-switcher [title="Active environment"]');
   await p.click('.dd-menu [role=option]', 'Pro Course (local)');
-  await tree('Dispatch Pro Course');
+  await tree('Portside Pro Course');
   await shot(p, L(0, 'Set up'), 'The collection is organized in folders, one per lesson. Select the Pro Course environment at the top right: every request now uses its variables.', ['.env-switcher', null]);
 
   // ---- 1-2 requests
@@ -76,7 +76,7 @@ async function record() {
   await tree('Get users (query params)');
   await shot(p, L(2, 'Requests'), 'A request: method, URL and tabs for params, authorization, headers, body and scripts. The query string in the URL appears in the Params table, and the other way round.', ['.url-bar', null, 8]);
   await send('200 OK');
-  await shot(p, L(2, 'Requests'), 'Press Control Enter to send. Status, time and size are at the top right. The echo endpoint answers with exactly what Dispatch sent, so you can see everything.', ['.response', null, 0]);
+  await shot(p, L(2, 'Requests'), 'Press Control Enter to send. Status, time and size are at the top right. The echo endpoint answers with exactly what Portside sent, so you can see everything.', ['.response', null, 0]);
   await p.click('[role=tab]', 'Test Results');
   await shot(p, L(2, 'Requests'), 'Four tests ran after the response and passed. One of them checks a request id that a collection script added to every request. You will write tests like these in lesson six.', ['[role=tab]', 'Test Results']);
   await p.click('[role=tab]', 'Body');
@@ -148,7 +148,7 @@ async function record() {
   await p.click('[aria-label="More save options"]');
   await shot(p, L(7, 'Mock servers'), 'Save a response as an example. Examples document the API, and a mock server can serve them.', ['.menu', null]);
   await p.click('.menu-item', 'Save response as example');
-  await p.eval(`(async () => { const ws = (await fetch('/api/workspaces').then(r => r.json()))[0].id; const st = await fetch('/api/ws/' + ws + '/state').then(r => r.json()); const c = st.collections.find(x => x.name === 'Dispatch Pro Course'); await fetch('/api/ws/' + ws + '/mocks/course-mock', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'course-mock', name: 'Course mock', collectionId: c.id, delay: 0 }) }); })()`);
+  await p.eval(`(async () => { const ws = (await fetch('/api/workspaces').then(r => r.json()))[0].id; const st = await fetch('/api/ws/' + ws + '/state').then(r => r.json()); const c = st.collections.find(x => x.name === 'Portside Pro Course'); await fetch('/api/ws/' + ws + '/mocks/course-mock', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'course-mock', name: 'Course mock', collectionId: c.id, delay: 0 }) }); })()`);
   await p.goto(BASE + '/');
   await rail('Mock');
   await p.click('.panel .tree-row', 'Course mock');
@@ -214,8 +214,8 @@ $s.Dispose()`;
 
 
 async function main() {
-  console.log('Starting Dispatch…');
-  const server = spawn(process.execPath, ['server/index.js'], { cwd: root, env: { ...process.env, PORT: String(PORT), DISPATCH_DATA: path.join(tmp, 'data'), DISPATCH_NO_DPAPI: '1' }, stdio: 'ignore' });
+  console.log('Starting Portside…');
+  const server = spawn(process.execPath, ['server/index.js'], { cwd: root, env: { ...process.env, PORT: String(PORT), PORTSIDE_DATA: path.join(tmp, 'data'), PORTSIDE_NO_DPAPI: '1' }, stdio: 'ignore' });
   procs.push(server);
   for (let i = 0; i < 300 && !(await fetch(BASE + '/api/health').then((r) => r.ok, () => false)); i++) await sleep(100);
   process.stdout.write('Recording the lessons ');

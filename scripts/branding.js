@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_BRANDING = {
-  productName: 'Dispatch',
-  companyName: 'Dispatch',
+  productName: 'Portside',
+  companyName: 'Portside',
   description: 'Self-hosted API client',
   accentColor: '#ff6c37',
   accentHoverColor: '#e05320',
-  appFolderName: 'Dispatch',
+  appFolderName: 'Portside',
 };
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

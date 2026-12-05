@@ -3,9 +3,9 @@
 export const uid = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 
-export const USER_AGENT = 'Dispatch/2 (self-hosted API client)';
+export const USER_AGENT = 'Portside/2 (self-hosted API client)';
 
-/** Headers Dispatch adds automatically (Postman's "hidden" headers). locked = cannot be turned off. */
+/** Headers Portside adds automatically (Postman's "hidden" headers). locked = cannot be turned off. */
 export const AUTO_HEADERS = [
   { key: 'Content-Type', locked: false },
   { key: 'Content-Length', locked: true },

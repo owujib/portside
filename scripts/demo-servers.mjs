@@ -1,11 +1,11 @@
-// Small demo servers for trying Dispatch's connection requests: gRPC (with reflection), an MQTT broker and Socket.IO.
+// Small demo servers for trying Portside's connection requests: gRPC (with reflection), an MQTT broker and Socket.IO.
 //
 //   node scripts/demo-servers.mjs [basePort]     gRPC on basePort (default 4910), MQTT on +1, Socket.IO on +2
 //
 // gRPC: package hello, service Greeter with SayHello (unary), Count (server stream), Chat (bidirectional) and
 // Fail (returns NOT_FOUND). MQTT 3.1.1: exact topics and # subscriptions, QoS 0-2, retained messages.
 // Socket.IO 4 over WebSocket: says "welcome", acknowledges events that ask for it and echoes the others.
-// Used by scripts/whats-new-video.mjs; no dependencies beyond Dispatch's own.
+// Used by scripts/whats-new-video.mjs; no dependencies beyond Portside's own.
 import net from 'node:net';
 import http2 from 'node:http2';
 import { WebSocketServer } from 'ws';

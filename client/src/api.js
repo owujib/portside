@@ -10,8 +10,8 @@ async function call(method, url, body) {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    // the request never reached Dispatch's own local server (app closed, restarted or crashed)
-    throw fail(`${NAME} is not responding: its local server could not be reached`, 'DISPATCH_OFFLINE');
+    // the request never reached Portside's own local server (app closed, restarted or crashed)
+    throw fail(`${NAME} is not responding: its local server could not be reached`, 'PORTSIDE_OFFLINE');
   }
   const text = await res.text();
   let data;
@@ -20,7 +20,7 @@ async function call(method, url, body) {
   } catch {
     data = text;
   }
-  if (!res.ok) throw fail(data?.error || `${res.status} ${res.statusText}`, res.status === 401 && url.startsWith('/api/') ? 'DISPATCH_SESSION' : undefined);
+  if (!res.ok) throw fail(data?.error || `${res.status} ${res.statusText}`, res.status === 401 && url.startsWith('/api/') ? 'PORTSIDE_SESSION' : undefined);
   return data;
 }
 

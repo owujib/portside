@@ -20,7 +20,7 @@ import { forkCollection, newChangeRequest, updateFork, mergeCollections } from '
 // UI state (open tabs and drafts, layout, preferences). Kept in localStorage for speed and mirrored to the
 // local server (encrypted in the database), because the desktop app's port, and with it this page's
 // localStorage, can change between launches. Each key carries the time of its last change; the newer copy wins.
-const TS_KEY = '__dispatch_ts';
+const TS_KEY = '__portside_ts';
 const readTs = () => {
   try {
     return JSON.parse(localStorage.getItem(TS_KEY) || '{}');

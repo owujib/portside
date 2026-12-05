@@ -15,7 +15,7 @@ import { CookieJar } from 'tough-cookie';
 import { uid, newEnvironment } from '../shared/model.js';
 import { Cipher, loadKey, mapSecrets } from './secrets.js';
 
-export const DATA_DIR = path.resolve(process.env.DISPATCH_DATA || 'data');
+export const DATA_DIR = path.resolve(process.env.PORTSIDE_DATA || 'data');
 export const KINDS = ['collections', 'environments', 'mocks', 'monitors', 'reviews']; // reviews: change requests (shared/review.js)
 const HISTORY_CAP = 1000;
 const RESPONSE_CAP = 10;
@@ -77,11 +77,22 @@ const MIGRATIONS = [
 ];
 const RECORD_PREFIX = 'enc:v1:';
 
+/** Data written before the rename to Portside: dispatch.db (+ WAL files) and dispatch-<ts>.db backups get the new names. */
+function renameLegacyDb(dir, dbFile) {
+  const old = path.join(dir, 'dispatch.db');
+  if (fs.existsSync(old) && !fs.existsSync(dbFile)) {
+    for (const ext of ['', '-wal', '-shm']) if (fs.existsSync(old + ext)) fs.renameSync(old + ext, dbFile + ext);
+  }
+  const b = path.join(dir, 'backups');
+  if (fs.existsSync(b)) for (const f of fs.readdirSync(b)) if (/^dispatch-\d+(-[\w-]+)?\.db$/.test(f)) fs.renameSync(path.join(b, f), path.join(b, f.replace(/^dispatch-/, 'portside-')));
+}
+
 export class Store {
   constructor(dir = DATA_DIR, { key } = {}) {
     this.dir = dir;
     fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
-    this.dbFile = path.join(dir, 'dispatch.db');
+    this.dbFile = path.join(dir, 'portside.db');
+    renameLegacyDb(dir, this.dbFile);
     const fresh = !fs.existsSync(this.dbFile);
     this.cipher = new Cipher(key || loadKey(dir));
     this.cache = new Map(); // wid -> in-memory workspace state (plaintext)
@@ -139,7 +150,7 @@ export class Store {
     this.db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     const row = this.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
     const current = row ? Number(row.value) : 0;
-    if (current > MIGRATIONS.length) throw new Error(`This data was written by a newer Dispatch (schema ${current}); please update Dispatch.`);
+    if (current > MIGRATIONS.length) throw new Error(`This data was written by a newer Portside (schema ${current}); please update Portside.`);
     if (current > 0 && current < MIGRATIONS.length) this.backupNow(`pre-v${MIGRATIONS.length}`); // keep the old data before upgrading
     for (let v = current; v < MIGRATIONS.length; v++) {
       this.tx(() => {
@@ -180,13 +191,13 @@ export class Store {
     } catch {}
   }
 
-  // ---- automatic backups (data/backups/dispatch-<ts>.db) ----
+  // ---- automatic backups (data/backups/portside-<ts>.db) ----
   backups() {
     const d = path.join(this.dir, 'backups');
     if (!fs.existsSync(d)) return [];
     return fs
       .readdirSync(d)
-      .filter((f) => /^dispatch-\d+(-[\w-]+)?\.db$/.test(f))
+      .filter((f) => /^portside-\d+(-[\w-]+)?\.db$/.test(f))
       .sort()
       .reverse()
       .map((f) => path.join(d, f));
@@ -195,7 +206,7 @@ export class Store {
   backupNow(label = 'manual') {
     const d = path.join(this.dir, 'backups');
     fs.mkdirSync(d, { recursive: true });
-    const target = path.join(d, `dispatch-${Date.now()}-${String(label).replace(/[^\w-]/g, '')}.db`);
+    const target = path.join(d, `portside-${Date.now()}-${String(label).replace(/[^\w-]/g, '')}.db`);
     this.db.prepare('VACUUM INTO ?').run(target);
     this.pruneBackups();
     return target;
@@ -203,23 +214,23 @@ export class Store {
   pruneBackups() {
     // keep the newest BACKUPS_KEPT automatic backups; manual and pre-upgrade copies are kept 10 deep
     const all = this.backups();
-    const auto = all.filter((f) => /dispatch-\d+\.db$/.test(f));
-    const labelled = all.filter((f) => !/dispatch-\d+\.db$/.test(f));
+    const auto = all.filter((f) => /portside-\d+\.db$/.test(f));
+    const labelled = all.filter((f) => !/portside-\d+\.db$/.test(f));
     for (const old of [...auto.slice(BACKUPS_KEPT), ...labelled.slice(10)]) fs.rmSync(old, { force: true });
   }
   backupInfo() {
     return this.backups().map((f) => {
-      const m = path.basename(f).match(/^dispatch-(\d+)(?:-([\w-]+))?\.db$/);
+      const m = path.basename(f).match(/^portside-(\d+)(?:-([\w-]+))?\.db$/);
       return { file: path.basename(f), ts: Number(m[1]), kind: m[2] || 'automatic', size: fs.statSync(f).size };
     });
   }
   async backupIfDue(maxAgeMs = 24 * 3600 * 1000) {
-    const last = this.backups().find((f) => /dispatch-\d+\.db$/.test(f));
+    const last = this.backups().find((f) => /portside-\d+\.db$/.test(f));
     const ts = last ? Number(path.basename(last).match(/\d+/)[0]) : 0;
     if (Date.now() - ts < maxAgeMs) return null;
     const d = path.join(this.dir, 'backups');
     fs.mkdirSync(d, { recursive: true });
-    const target = path.join(d, `dispatch-${Date.now()}.db`);
+    const target = path.join(d, `portside-${Date.now()}.db`);
     await backup(this.db, target);
     this.pruneBackups();
     return target;
@@ -604,7 +615,7 @@ export class Store {
       schemaVersion: this.schemaVersion,
       databaseBytes: size(this.dbFile) + size(this.dbFile + '-wal'),
       encryption: (() => {
-        if (process.env.DISPATCH_SECRET_KEY) return 'key from DISPATCH_SECRET_KEY';
+        if (process.env.PORTSIDE_SECRET_KEY) return 'key from PORTSIDE_SECRET_KEY';
         try {
           const p = JSON.parse(fs.readFileSync(path.join(this.dir, 'secret.key'), 'utf8')).protection;
           return p === 'dpapi' ? 'AES-256-GCM, key protected by Windows (DPAPI)' : 'AES-256-GCM, key in a file readable only by you';
@@ -627,7 +638,7 @@ export class Store {
     try {
       ok = Object.values(probe.prepare('PRAGMA quick_check').get())[0];
       const v = Number(probe.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value || 0);
-      if (v > MIGRATIONS.length) throw Object.assign(new Error('That backup was made by a newer Dispatch'), { status: 400 });
+      if (v > MIGRATIONS.length) throw Object.assign(new Error('That backup was made by a newer Portside'), { status: 400 });
     } finally {
       probe.close();
     }

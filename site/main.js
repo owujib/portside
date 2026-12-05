@@ -1,5 +1,5 @@
-// Dispatch website: download button for the visitor's system, tabs, copy buttons, theme slider, zoomable screenshots.
-const REPO = 'owujib/self-rest';
+// Portside website: download button for the visitor's system, latest version, zoomable screenshots.
+const REPO = 'owujib/portside';
 const DL = `https://github.com/${REPO}/releases/latest/download/`;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -21,11 +21,11 @@ async function detectOS() {
 }
 
 const TARGETS = {
-  windows: { key: 'windows', file: 'Dispatch-windows-x64.exe', label: 'Download for Windows', meta: 'Windows 10 and 11 · x64' },
-  'mac-arm': { key: 'mac-arm', file: 'Dispatch-macos-arm64.dmg', label: 'Download for Mac', meta: 'Apple silicon · macOS 13.5 or later' },
-  'mac-intel': { key: 'mac-intel', file: 'Dispatch-macos-x64.dmg', label: 'Download for Mac (Intel)', meta: 'Intel · macOS 13.5 or later' },
-  linux: { key: 'linux', file: 'Dispatch-linux-x64.tar.gz', label: 'Download for Linux', meta: 'x64 · .tar.gz' },
-  'linux-arm': { key: 'linux-arm', file: 'Dispatch-linux-arm64.tar.gz', label: 'Download for Linux (arm64)', meta: 'arm64 · .tar.gz' },
+  windows: { key: 'windows', file: 'Portside-windows-x64.exe', label: 'Download for Windows', meta: 'Windows 10 and 11 · x64' },
+  'mac-arm': { key: 'mac-arm', file: 'Portside-macos-arm64.dmg', label: 'Download for Mac', meta: 'Apple silicon · macOS 13.5 or later' },
+  'mac-intel': { key: 'mac-intel', file: 'Portside-macos-x64.dmg', label: 'Download for Mac (Intel)', meta: 'Intel · macOS 13.5 or later' },
+  linux: { key: 'linux', file: 'Portside-linux-x64.tar.gz', label: 'Download for Linux', meta: 'x64 · .tar.gz' },
+  'linux-arm': { key: 'linux-arm', file: 'Portside-linux-arm64.tar.gz', label: 'Download for Linux (arm64)', meta: 'arm64 · .tar.gz' },
 };
 const ICONS = {
   windows: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5l7.5-1v7H3zm0 13l7.5 1v-7H3zm8.5 1.2L21 21v-8.5h-9.5zm0-15.4v7.2H21V3z"/></svg>',
@@ -55,42 +55,6 @@ fetch(`https://api.github.com/repos/${REPO}/releases/latest`)
   })
   .catch(() => {});
 
-// ---- tabs ----
-for (const list of $$('[role="tablist"]')) {
-  const panels = list.nextElementSibling;
-  const tabs = $$('[role="tab"]', list);
-  tabs.forEach((tab) =>
-    tab.addEventListener('click', () => {
-      tabs.forEach((x) => x.setAttribute('aria-selected', String(x === tab)));
-      $$('[data-panel]', panels).forEach((p) => (p.hidden = p.dataset.panel !== tab.dataset.tab));
-    })
-  );
-}
-// the install tab follows the visitor's system
-detectOS().then(({ os }) => {
-  const id = { windows: 'i-win', mac: 'i-mac', linux: 'i-linux' }[os];
-  if (id) $(`[data-tab="${id}"]`)?.click();
-});
-
-// ---- copy buttons ----
-for (const b of $$('[data-copy]')) {
-  b.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(b.dataset.copy);
-      b.textContent = 'Copied';
-    } catch {
-      b.textContent = 'Press Ctrl+C';
-    }
-    setTimeout(() => (b.textContent = 'Copy'), 1600);
-  });
-}
-
-// ---- dark/light comparison ----
-for (const c of $$('[data-compare]')) {
-  const input = $('input', c);
-  input.addEventListener('input', () => c.style.setProperty('--pos', input.value + '%'));
-}
-
 // ---- zoomable screenshots ----
 document.addEventListener('click', (e) => {
   const img = e.target.closest('.shot img');
@@ -112,7 +76,7 @@ if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: re
     (entries) => entries.forEach((en) => en.isIntersecting && (en.target.classList.add('in'), io.unobserve(en.target))),
     { rootMargin: '0px 0px -10% 0px' }
   );
-  for (const el of $$('.feature, .head, .duo, .grid3, .grid4, .list2, .compare, .tab-panels, .two, details, .dl-grid')) {
+  for (const el of $$('.head, .cards, .dl-grid')) {
     el.classList.add('reveal');
     io.observe(el);
   }

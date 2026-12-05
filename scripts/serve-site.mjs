@@ -1,4 +1,4 @@
-// Serves the website locally the way GitHub Pages will: site/ at the root, docs/ under /docs/.
+// Serves the website locally the way GitHub Pages will: site/ at the root, the HTML docs (docs/site) at /docs/.
 //   npm run site            -> http://localhost:4700
 import http from 'node:http';
 import fs from 'node:fs';
@@ -13,7 +13,11 @@ http
   .createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (p.endsWith('/')) p += 'index.html';
-    const base = p.startsWith('/docs/') ? root : path.join(root, 'site');
+    // the same layout as the Pages workflow: /docs/ = docs/site, /images/ and /video/ = docs/images and docs/video
+    let base = path.join(root, 'site');
+    if (p.startsWith('/docs/')) (base = path.join(root, 'docs', 'site')), (p = p.slice(5));
+    else if (/^\/(images|video)\//.test(p)) base = path.join(root, 'docs');
+    else if (p === '/docs') return res.writeHead(301, { Location: '/docs/' }).end();
     const file = path.join(base, p);
     if (!file.startsWith(base) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
       res.writeHead(404).end('Not found');

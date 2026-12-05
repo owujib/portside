@@ -104,7 +104,7 @@ export function mergeSpecImport(existing, fresh, { removeMissing = false } = {})
       return;
     }
     const r = hit.node;
-    const legacy = !r.specBase; // imported before Dispatch kept fingerprints: we can't tell edits, so keep everything
+    const legacy = !r.specBase; // imported before Portside kept fingerprints: we can't tell edits, so keep everything
     const updated = [];
     const kept = [];
     for (const [field, get] of Object.entries(REQUEST_FIELDS)) {

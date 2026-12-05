@@ -1,4 +1,4 @@
-// Optional sync with a self-hosted Dispatch sync server. Everything stays local until the user connects
+// Optional sync with a self-hosted Portside sync server. Everything stays local until the user connects
 // to a server and links a workspace; linked workspaces start private to their owner.
 import React, { useEffect, useRef, useState } from 'react';
 import { MergeView } from '@codemirror/merge';
@@ -85,7 +85,7 @@ function AccountTab({ sync, onDone }) {
   const [busy, run] = useAction();
   const [server, setServer] = useState(sync.account?.server || '');
   const [probe, setProbe] = useState(null);
-  // the company's sync server, from organization defaults (dispatch-defaults.json)
+  // the company's sync server, from organization defaults (portside-defaults.json)
   useEffect(() => {
     appInfo().then((i) => i.orgDefaults?.syncServer && setServer((cur) => cur || i.orgDefaults.syncServer), () => {});
   }, []);
@@ -122,7 +122,7 @@ function AccountTab({ sync, onDone }) {
   return (
     <>
       <p className="hint">
-        Sync is optional. It shares collections, environments and globals of the workspaces you link with a <b>self-hosted</b> Dispatch sync server (see <code>sync-server/</code>). Nothing leaves this computer until you link a workspace, and secret values are never sent unless you turn that on for a workspace.
+        Sync is optional. It shares collections, environments and globals of the workspaces you link with a <b>self-hosted</b> Portside sync server (see <code>sync-server/</code>). Nothing leaves this computer until you link a workspace, and secret values are never sent unless you turn that on for a workspace.
       </p>
       {sync.expired && <div className="notice bad">You were signed out of the sync server (password changed or session revoked). Sign in again to resume syncing.</div>}
       <div className="form-row">
@@ -137,7 +137,7 @@ function AccountTab({ sync, onDone }) {
       {probe && (
         <>
           <div className="hint form-row-hint">
-            <Icon name="check" size={12} /> Dispatch sync server {probe.version} {probe.setupNeeded ? '· new server, no accounts yet' : ''}
+            <Icon name="check" size={12} /> Portside sync server {probe.version} {probe.setupNeeded ? '· new server, no accounts yet' : ''}
           </div>
           {probe.insecure && <div className="notice bad">This address uses plain HTTP over the network: passwords and synced data can be read in transit. Use HTTPS (a TLS reverse proxy or SYNC_TLS_CERT) outside a trusted network.</div>}
           {probe.setupNeeded && (
@@ -216,7 +216,7 @@ function WorkspaceTab({ sync, goConnect }) {
         <p>
           <b>{wsName}</b> is stored only on this computer.
         </p>
-        <p className="hint">Connect to a self-hosted Dispatch sync server to share workspaces with your team or between your computers.</p>
+        <p className="hint">Connect to a self-hosted Portside sync server to share workspaces with your team or between your computers.</p>
         <button className="btn btn-primary btn-sm" onClick={goConnect}>
           Connect to a sync server
         </button>

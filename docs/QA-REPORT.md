@@ -1,6 +1,6 @@
-# Dispatch v2: QA report (Phase 11)
+# Portside v2: QA report (Phase 11)
 
-Date: 2026-11-21 · Build: `release/Dispatch-2.0.0.exe` (Windows, Node 24.19, 91.9 MB) · Branch: `v2`
+Date: 2026-11-21 · Build: `release/Portside-2.0.0.exe` (Windows, Node 24.19, 91.9 MB) · Branch: `v2`
 
 The rule for this phase was to verify what each feature actually does, not that its screen exists. Every
 item below was checked by sending real traffic or by reading back stored data; the "How" column says which.
@@ -42,7 +42,7 @@ item below was checked by sending real traffic or by reading back stored data; t
 | 4 | Clicking a collection or folder only expanded it; its settings tab needed a double-click (unlike Postman) | Click opens it and toggles; the chevron only toggles |
 | 5 | The active tab could be outside the visible tab strip (after opening from history, many tabs) | The strip scrolls the active tab into view |
 | 6 | Importing a cURL command reformatted a JSON body, changing the bytes sent (breaks signed bodies) | Body kept byte for byte (test updated) |
-| 7 | When Dispatch's own server was down, the error blamed the target URL and proxy | Says Dispatch is not responding (or the session expired) and what to do |
+| 7 | When Portside's own server was down, the error blamed the target URL and proxy | Says Portside is not responding (or the session expired) and what to do |
 | 8 | Closing the overlay sidebar in a narrow window was saved as the preference, so it stayed hidden after widening | Narrow-window toggles are not saved |
 | 9 | Error and auth texts: repeated "Request cancelled", "This request…" on the collection auth tab, missing space between "Pre-request" and "Post-response" | Fixed |
 
@@ -72,7 +72,7 @@ browser process it opened), and "Open data/logs folder" in the exe (it opens Exp
 | Verified | How |
 | --- | --- |
 | New collections are closed: a workspace editor who was not added receives no name, contents, history or old versions of them, cannot read or change their access, and cannot push to them | `test/collection-access.test.js` against the sync server's API |
-| Viewer / Tester / Editor / Admin each allow exactly what they should, on the server (push refused) and in the app (send, save, delete, export refused with a clear message) | Same file, including a real Dispatch server signed in as the member |
+| Viewer / Tester / Editor / Admin each allow exactly what they should, on the server (push refused) and in the app (send, save, delete, export refused with a clear message) | Same file, including a real Portside server signed in as the member |
 | Removing someone, removing them from a team, or the whole workspace going away deletes their read-only copies; open collections follow the workspace role; guests get only their collections | Same file |
 | Upgrading a version-1 sync database keeps existing collections open (a workspace viewer keeps sending) | Same file |
 | In the browser, with two users: Access tab (add Bob as Viewer), Bob's lock and role badge, banner, Send and Save disabled; Tester can send (200) but not save; removal empties Bob's sidebar and closes his open tabs, live and after a reload | Browser, two app instances and a sync server |
@@ -106,6 +106,6 @@ Stated plainly so nothing is assumed:
 
 ## Running it
 
-- Desktop: `release\Dispatch-2.0.0.exe` (double-click). The older `release\Dispatch.exe` was left untouched.
+- Desktop: `release\Portside-2.0.0.exe` (double-click). The older `release\Portside.exe` was left untouched.
 - From source: `npm run launch`, or see the README.
 - Tests: `npm test` (81 tests).

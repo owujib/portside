@@ -11,7 +11,7 @@ import { browser as startBrowser, sleep } from './video-kit.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 4701;
 const BASE = `http://localhost:${PORT}/`;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-site-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portside-site-'));
 const procs = [];
 const checkArg = process.argv.indexOf('--check');
 const checkDir = checkArg > 0 ? path.resolve(root, process.argv[checkArg + 1]) : null;
@@ -31,7 +31,7 @@ const OG = `<!doctype html><meta charset=utf-8><style>
 </style>
 <div class=glow></div>
 <div class=txt>
-  <div class=brand><img src="icon.png" width=48 height=48> Dispatch</div>
+  <div class=brand><img src="icon.png" width=48 height=48> Portside</div>
   <h1>Your API client.<br><span>On your machine.</span></h1>
   <p>Free and open source. Postman-compatible, no account, no cloud.</p>
 </div>

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Dispatch is now Portside
+- The app has a new name, **Portside**, and lives at github.com/owujib/portside. Entries below this one use the old name.
+- The `dispatch` command is now `portside`; downloads are `Portside-*`; the sync server image is
+  `ghcr.io/owujib/portside-sync`; environment variables are `PORTSIDE_*` (the old `DISPATCH_*` names still work).
+- Your data comes along: on first start the desktop app moves its `Dispatch` folders to `Portside`, and
+  `dispatch.db`, its backups, `dispatch-defaults.json` and a portable `Dispatch Data` folder are still found.
+  Workspace backups and sync servers from before the rename keep working, and so does end-to-end encrypted sharing.
+
 ### Downloads for every system
 - Dispatch is now open source under the **MIT license** (`LICENSE`).
 - Ready-made apps for **Windows** (x64 .exe), **macOS** (Apple silicon and Intel .dmg with `Dispatch.app`) and **Linux**
@@ -12,9 +20,13 @@
 - CI runs the tests on Windows, macOS and Linux for every push and pull request.
 
 ### Website
-- A project website in `site/` (deployed to GitHub Pages with the HTML docs and videos): features with screenshots,
-  protocol tabs, a dark/light comparison slider, a download button for the visitor's system, install steps and an FAQ.
-  `npm run site` serves it locally; `scripts/site-images.mjs` renders its social preview image.
+- A short project website in `site/`: what Portside is, six feature cards that link into the docs, and a download
+  button for the visitor's system, with the HTML docs at `/docs/`. `npm run site:build` puts the website and docs in
+  one folder (`build/website`), published by Netlify (`netlify.toml`) or GitHub Pages. `npm run site` previews it
+  locally; `scripts/site-images.mjs` renders the social preview image.
+- New guides: **Getting started** (download, install on each system, first request, coming from Postman), a
+  **Feature tour** with screenshots and an **FAQ**. The HTML docs link back to the website and its downloads, and
+  links to files outside `docs/` now open on GitHub.
 - `CONTRIBUTING.md`, `SECURITY.md`, issue forms and a pull request template.
 
 ### Docs

@@ -1,6 +1,6 @@
-// Dispatch sync server: an optional, self-hosted service that lets Dispatch clients share workspaces.
+// Portside sync server: an optional, self-hosted service that lets Portside clients share workspaces.
 // It depends only on Node built-ins and speaks the small HTTP+JSON protocol described in ../docs/SYNC.md,
-// so it can be replaced by any implementation of that protocol. Dispatch works fully without it.
+// so it can be replaced by any implementation of that protocol. Portside works fully without it.
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
@@ -67,7 +67,7 @@ export function createSyncServer({ dataDir, setupToken = process.env.SYNC_SETUP_
   };
 
   // ---------------- public ----------------
-  route('GET', '/v1/health', () => ({ ok: true, server: 'dispatch-sync', version: VERSION, protocol: PROTOCOL, features: FEATURES, setupNeeded: db.userCount() === 0 }), { auth: false });
+  route('GET', '/v1/health', () => ({ ok: true, server: 'portside-sync', version: VERSION, protocol: PROTOCOL, features: FEATURES, setupNeeded: db.userCount() === 0 }), { auth: false });
 
   /** First run: create the first user and their organization. Only while there are no users. */
   route(
@@ -255,7 +255,7 @@ export function createSyncServer({ dataDir, setupToken = process.env.SYNC_SETUP_
     try {
       if (url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/plain' });
-        return res.end(`Dispatch sync server ${VERSION} (protocol ${PROTOCOL}). In Dispatch, click Sync in the status bar and enter this address.\n`);
+        return res.end(`Portside sync server ${VERSION} (protocol ${PROTOCOL}). In Portside, click Sync in the status bar and enter this address.\n`);
       }
       const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
       if (!r) return send(routes.some((x) => x.re.test(url.pathname)) ? 405 : 404, { error: 'Not found' });

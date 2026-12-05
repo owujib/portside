@@ -33,7 +33,7 @@ const expectEcho = (out) => {
   assert.deepEqual(j, { m: 'POST', h: headerValue, url: '/p?a=1&b=$x', body });
 };
 const has = async (cmd, args) => exec(cmd, args, { timeout: 15000 }).then(() => true, () => false);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-codegen-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portside-codegen-'));
 
 test('every generator produces output for every body mode', () => {
   const bodies = [{ mode: 'none' }, { mode: 'raw', rawLang: 'json', raw: '{"a":1}' }, { mode: 'urlencoded', urlencoded: [{ key: 'a', value: 'b c' }] }, { mode: 'formdata', formdata: [{ key: 'f', type: 'file', fileName: 'x.png' }, { key: 't', value: 'v', type: 'text' }] }];

@@ -84,7 +84,7 @@ export async function sendSimple(store, wid, { method, url, headers, body }, sig
 }
 
 function buildMultipart(parts) {
-  const boundary = '----DispatchFormBoundary' + crypto.randomBytes(12).toString('hex');
+  const boundary = '----PortsideFormBoundary' + crypto.randomBytes(12).toString('hex');
   const chunks = [];
   for (const p of parts) {
     let head = `--${boundary}\r\nContent-Disposition: form-data; name="${p.name.replace(/"/g, '%22')}"`;

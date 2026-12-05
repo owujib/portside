@@ -271,7 +271,7 @@ test('guard: a team server on the network accepts its own page but not other sit
   };
   assert.equal(run({ host: '10.0.0.5:4000' }), 200);
   assert.equal(run({ host: '10.0.0.5:4000', origin: 'http://10.0.0.5:4000' }), 200, 'same-origin POST from the app page');
-  assert.equal(run({ host: 'dispatch.corp.example', origin: 'https://dispatch.corp.example' }), 200, 'behind a TLS reverse proxy');
+  assert.equal(run({ host: 'portside.corp.example', origin: 'https://portside.corp.example' }), 200, 'behind a TLS reverse proxy');
   assert.equal(run({ host: '10.0.0.5:4000', origin: 'http://evil.example' }), 403);
   // the default (desktop / loopback) mode is unchanged
   const local = createGuard({ loopbackOnly: true });

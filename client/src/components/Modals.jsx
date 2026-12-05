@@ -238,7 +238,7 @@ function ImportModal({ close }) {
   }
   return (
     <Modal title="Import" onClose={close} width={640}>
-      <p className="hint">Postman collections (v2.0/v2.1) &amp; environments &amp; globals &amp; data dumps, OpenAPI 3.x, Swagger 2.0 (JSON or YAML), Insomnia v4, HAR, cURL, or a Dispatch workspace backup.</p>
+      <p className="hint">Postman collections (v2.0/v2.1) &amp; environments &amp; globals &amp; data dumps, OpenAPI 3.x, Swagger 2.0 (JSON or YAML), Insomnia v4, HAR, cURL, or a Portside workspace backup.</p>
       <SubTabs
         value={mode}
         onChange={setMode}
@@ -882,7 +882,7 @@ function StorageSection() {
       {st.legacy.map((l) => (
         <div key={l.name} className="setting">
           <div>
-            <div className="setting-title">Old data from Dispatch 1</div>
+            <div className="setting-title">Old data from Portside 1</div>
             <div className="hint">
               <code>{l.name}</code> holds the data imported on {new Date(l.ts).toLocaleDateString()}, <b>including secrets in plain text</b>. It is no longer used.
             </div>

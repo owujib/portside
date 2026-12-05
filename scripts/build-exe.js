@@ -1,5 +1,5 @@
-// Builds a single-file Dispatch app for the OS it runs on: a Node single executable with the server and UI embedded.
-//   Windows -> release/Dispatch.exe   macOS -> release/Dispatch (ad-hoc signed)   Linux -> release/Dispatch
+// Builds a single-file Portside app for the OS it runs on: a Node single executable with the server and UI embedded.
+//   Windows -> release/Portside.exe   macOS -> release/Portside (ad-hoc signed)   Linux -> release/Portside
 // Each platform must be built on that platform (it embeds the Node binary that runs this script).
 //   node scripts/build-exe.js [--skip-ui] [--out release/Other.exe]
 // Steps: build UI -> bundle desktop/main.js (+server) with esbuild -> SEA blob with UI assets
@@ -27,7 +27,7 @@ const step = (m) => console.log(`\x1b[38;5;209m▸\x1b[0m ${m}`);
 const major = Number(process.versions.node.split('.')[0]);
 const minor = Number(process.versions.node.split('.')[1]);
 if (major < 22 || (major === 22 && minor < 13)) {
-  console.error(`Node ${process.versions.node} is too old: building Dispatch needs Node 22.13 or newer (built-in SQLite and single executables).`);
+  console.error(`Node ${process.versions.node} is too old: building Portside needs Node 22.13 or newer (built-in SQLite and single executables).`);
   process.exit(1);
 }
 const isMac = process.platform === 'darwin';
@@ -63,11 +63,11 @@ await esbuild.build({
   logLevel: 'warning',
   external: ['bufferutil', 'utf-8-validate'],
   define: {
-    'import.meta.url': '__dispatch_meta_url',
-    'process.env.DISPATCH_VERSION_INFO': JSON.stringify(pkg.version),
+    'import.meta.url': '__portside_meta_url',
+    'process.env.PORTSIDE_VERSION_INFO': JSON.stringify(pkg.version),
     __BRAND__: JSON.stringify({ productName: brand.productName, appFolderName: brand.appFolderName }),
   },
-  banner: { js: "const __dispatch_meta_url = require('url').pathToFileURL(__filename).href;" },
+  banner: { js: "const __portside_meta_url = require('url').pathToFileURL(__filename).href;" },
 });
 
 // 3. SEA config with every UI file as an asset

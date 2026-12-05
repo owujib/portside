@@ -1,6 +1,6 @@
-// Storage for the Dispatch sync server: one SQLite file (node:sqlite), no other dependencies.
+// Storage for the Portside sync server: one SQLite file (node:sqlite), no other dependencies.
 // The server stores what clients push and nothing else. Clients never push secret values in clear text
-// (see ../docs/SYNC.md), so this database holds no API keys, passwords or tokens of Dispatch users' APIs.
+// (see ../docs/SYNC.md), so this database holds no API keys, passwords or tokens of Portside users' APIs.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';

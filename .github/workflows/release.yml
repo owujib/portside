@@ -59,16 +59,16 @@ jobs:
 
           | System | File |
           | --- | --- |
-          | Windows 10/11 | `Dispatch-*-windows-x64.exe` |
-          | macOS, Apple silicon | `Dispatch-*-macos-arm64.dmg` |
-          | macOS, Intel | `Dispatch-*-macos-x64.dmg` |
-          | Linux x64 / arm64 | `Dispatch-*-linux-x64.tar.gz` / `Dispatch-*-linux-arm64.tar.gz` |
+          | Windows 10/11 | `Portside-*-windows-x64.exe` |
+          | macOS, Apple silicon | `Portside-*-macos-arm64.dmg` |
+          | macOS, Intel | `Portside-*-macos-x64.dmg` |
+          | Linux x64 / arm64 | `Portside-*-linux-x64.tar.gz` / `Portside-*-linux-arm64.tar.gz` |
 
           The apps aren't signed yet, so Windows and macOS show a warning the first time you open them.
-          See the [install notes](https://owujib.github.io/self-rest/#install). Checksums are in `SHA256SUMS.txt`.
+          See the [install notes](https://owujib.github.io/portside/docs/getting-started.html#2-install). Checksums are in `SHA256SUMS.txt`.
           NOTES
       - uses: softprops/action-gh-release@v2
         with:
-          name: Dispatch ${{ github.ref_name }}
+          name: Portside ${{ github.ref_name }}
           body_path: notes.md
           files: dist/*

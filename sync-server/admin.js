@@ -8,7 +8,7 @@
 //   node admin.js sign-out <user>                end every session of the user
 //
 // Uses the same SYNC_DATA folder as main.js (default ./sync-data). With Docker:
-//   docker compose exec dispatch-sync node admin.js users
+//   docker compose exec portside-sync node admin.js users
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { SyncDb } from './db.js';
@@ -46,7 +46,7 @@ try {
     const pw = value || crypto.randomBytes(9).toString('base64url');
     db.setPassword(u.id, pw); // also ends every session
     console.log(`New password for ${u.username}: ${value ? '(as given)' : pw}`);
-    console.log('All of their sessions were ended. They can change it in Dispatch: Sync › Account.');
+    console.log('All of their sessions were ended. They can change it in Portside: Sync › Account.');
   } else if (cmd === 'disable' || cmd === 'enable') {
     const u = user();
     db.q('UPDATE users SET disabled = ? WHERE id = ?').run(cmd === 'disable' ? 1 : 0, u.id);

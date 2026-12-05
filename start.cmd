@@ -1,5 +1,5 @@
 @echo off
-REM Dispatch - double-click to launch (installs and builds on first run)
+REM Portside - double-click to launch (installs and builds on first run)
 cd /d "%~dp0"
 where node >nul 2>nul || (echo Node.js 22.13+ is required: https://nodejs.org & pause & exit /b 1)
 node scripts\launch.js %*

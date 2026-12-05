@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { Store } from '../server/store.js';
 import { loadKey, Cipher, mapSecrets } from '../server/secrets.js';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-store-'));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'portside-store-'));
 const key = crypto.randomBytes(32);
 const rm = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 
@@ -36,7 +36,7 @@ test('secrets are encrypted on disk and decrypted in memory', () => {
   s.put(wid, 'collections', { id: 'c1', name: 'C', auth: { type: 'bearer', token: 'BEARER-SECRET-2' }, items: [{ id: 'r1', type: 'request', auth: { type: 'basic', username: 'u', password: 'PW-SECRET-3' } }], variables: [] });
   s.setGlobals(wid, [{ key: 'g', value: 'GLOBAL-SECRET-4', type: 'secret' }]);
   s.close();
-  const raw = fs.readFileSync(path.join(dir, 'dispatch.db')).toString('latin1') + (fs.existsSync(path.join(dir, 'dispatch.db-wal')) ? fs.readFileSync(path.join(dir, 'dispatch.db-wal')).toString('latin1') : '');
+  const raw = fs.readFileSync(path.join(dir, 'portside.db')).toString('latin1') + (fs.existsSync(path.join(dir, 'portside.db-wal')) ? fs.readFileSync(path.join(dir, 'portside.db-wal')).toString('latin1') : '');
   for (const secret of ['TOP-SECRET-1', 'BEARER-SECRET-2', 'PW-SECRET-3', 'GLOBAL-SECRET-4', 'INITIAL-SECRET-5']) assert.ok(!raw.includes(secret), `${secret} must not be stored in plain text`);
   assert.ok(raw.includes('example.com'), 'non-secret values stay readable');
   const s2 = new Store(dir, { key });
@@ -114,7 +114,7 @@ test('a database from a newer schema is refused instead of being damaged', () =>
   const s = new Store(dir, { key });
   s.db.prepare("UPDATE meta SET value = '999' WHERE key = 'schema_version'").run();
   s.close();
-  assert.throws(() => new Store(dir, { key }), /newer Dispatch/);
+  assert.throws(() => new Store(dir, { key }), /newer Portside/);
   rm(dir);
 });
 
@@ -167,7 +167,7 @@ test('migration 2 upgrades an existing v1 database and run history is capped per
 test('organization defaults: applied under user changes, and later updates still reach untouched settings', async () => {
   const dir = tmp();
   const key = crypto.randomBytes(32);
-  const orgFile = path.join(dir, 'dispatch-defaults.json');
+  const orgFile = path.join(dir, 'portside-defaults.json');
   const write = (o) => fs.writeFileSync(orgFile, JSON.stringify(o));
   write({ settings: { requestTimeout: 30000, proxy: { enabled: true, url: 'http://proxy.corp:3128' }, certificates: { ca: { path: 'C:/corp/ca.pem', name: 'Corporate CA' } } }, syncServer: 'https://sync.corp' });
   let s = new Store(dir, { key });
@@ -189,4 +189,31 @@ test('organization defaults: applied under user changes, and later updates still
   assert.match(s.org.error, /Could not read/);
   assert.equal(s.settings.requestTimeout, 5000);
   s.close();
+});
+
+test('data from before the rename (dispatch.db and its backups) is picked up under the new name', async () => {
+  const dir = tmp();
+  const s = new Store(dir, { key });
+  const wid = s.listWorkspaces()[0].id;
+  s.put(wid, 'environments', { id: 'e-old', name: 'Kept', values: [] });
+  await s.backupIfDue(0);
+  s.close();
+  fs.renameSync(path.join(dir, 'portside.db'), path.join(dir, 'dispatch.db'));
+  for (const f of fs.readdirSync(path.join(dir, 'backups'))) fs.renameSync(path.join(dir, 'backups', f), path.join(dir, 'backups', f.replace('portside-', 'dispatch-')));
+  const s2 = new Store(dir, { key });
+  assert.ok(s2.list(wid, 'environments').some((e) => e.name === 'Kept'));
+  assert.ok(!fs.existsSync(path.join(dir, 'dispatch.db')));
+  assert.equal(s2.backupInfo().length, 1);
+  s2.close();
+  rm(dir);
+});
+
+test('DISPATCH_* environment variables from before the rename still work', async () => {
+  process.env.DISPATCH_LEGACY_CHECK = 'old';
+  process.env.DISPATCH_LEGACY_BOTH = 'old';
+  process.env.PORTSIDE_LEGACY_BOTH = 'new';
+  await import('../shared/legacy-env.js?check');
+  assert.equal(process.env.PORTSIDE_LEGACY_CHECK, 'old');
+  assert.equal(process.env.PORTSIDE_LEGACY_BOTH, 'new');
+  for (const k of ['DISPATCH_LEGACY_CHECK', 'DISPATCH_LEGACY_BOTH', 'PORTSIDE_LEGACY_CHECK', 'PORTSIDE_LEGACY_BOTH']) delete process.env[k];
 });

@@ -1,16 +1,16 @@
-// Organization defaults: one JSON file that an IT team ships with Dispatch so every install starts with the
+// Organization defaults: one JSON file that an IT team ships with Portside so every install starts with the
 // company's proxy, CA certificate, timeouts and sync server. Users can still change any setting; whatever
 // they have not changed follows the file, also when the file is updated later. See docs/CUSTOMIZING.md.
 //
 // Looked for in this order (the first one found is used):
-//   1. the path in DISPATCH_DEFAULTS
-//      (the desktop app sets it to dispatch-defaults.json next to Dispatch.exe when that file exists)
-//   2. dispatch-defaults.json in the data folder
+//   1. the path in PORTSIDE_DEFAULTS
+//      (the desktop app sets it to portside-defaults.json next to Portside.exe when that file exists)
+//   2. portside-defaults.json in the data folder
 //
 // {
 //   "settings": { "proxy": { "enabled": true, "url": "http://proxy.corp:3128", "bypass": "localhost,127.0.0.1,*.corp" },
 //                 "certificates": { "ca": { "path": "C:/corp/root-ca.pem" } }, "requestTimeout": 30000 },
-//   "syncServer": "https://dispatch-sync.corp.example"
+//   "syncServer": "https://portside-sync.corp.example"
 // }
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,7 @@ import path from 'node:path';
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 
 export function loadOrgDefaults(dataDir) {
-  const candidates = [process.env.DISPATCH_DEFAULTS, path.join(dataDir, 'dispatch-defaults.json')].filter(Boolean);
+  const candidates = [process.env.PORTSIDE_DEFAULTS, path.join(dataDir, 'portside-defaults.json'), path.join(dataDir, 'dispatch-defaults.json') /* name before the rename */].filter(Boolean);
   for (const file of candidates) {
     if (!fs.existsSync(file)) continue;
     try {

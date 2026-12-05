@@ -203,7 +203,7 @@ export function makeResponse(res) {
   const text = () => res.body.toString('utf8');
   let parsed;
   const r = {
-    __dispatchResponse: true,
+    __portsideResponse: true,
     code: res.status,
     status: res.statusText,
     reason: () => res.statusText,
@@ -264,7 +264,7 @@ function installChaiPlugin() {
   chai.use((c, utils) => {
     const A = c.Assertion;
     const obj = (a) => utils.flag(a, 'object');
-    const isRes = (o) => o && o.__dispatchResponse;
+    const isRes = (o) => o && o.__portsideResponse;
 
     A.addMethod('status', function (code) {
       const r = obj(this);
@@ -630,7 +630,7 @@ export async function runScript(code, ctx) {
       unset: (k) => vaultCall('unset', k),
     },
     require: (name) => {
-      throw new Error(`pm.require("${name}"): package libraries are a Postman cloud feature and are not available in Dispatch. Use require() for the bundled modules (${Object.keys(modules).join(', ')}).`);
+      throw new Error(`pm.require("${name}"): package libraries are a Postman cloud feature and are not available in Portside. Use require() for the bundled modules (${Object.keys(modules).join(', ')}).`);
     },
     visualizer: {
       set: (template, data, options) => (out.visualizer = { template: String(template), data, options }),
@@ -704,7 +704,7 @@ export async function runScript(code, ctx) {
     console: sconsole,
     require: (n) => {
       if (modules[n]) return modules[n];
-      if (n in unbundled) throw new Error(`Module '${n}' is not bundled with Dispatch. ${unbundled[n]}`.trim());
+      if (n in unbundled) throw new Error(`Module '${n}' is not bundled with Portside. ${unbundled[n]}`.trim());
       throw new Error(`Module '${n}' is not available in the sandbox. Available: ${Object.keys(modules).join(', ')}`);
     },
     _,

@@ -1,11 +1,11 @@
 # Sync (optional, self-hosted)
 
-Dispatch works fully without a server. Sync is an opt-in add-on: you run the small **Dispatch sync server**
+Portside works fully without a server. Sync is an opt-in add-on: you run the small **Portside sync server**
 (`sync-server/`) yourself, and link individual workspaces to it to share them with a team or between your
 own computers. Nothing leaves a computer until a workspace is linked.
 
 - [Running the server](#running-the-server)
-- [Using it from Dispatch](#using-it-from-dispatch)
+- [Using it from Portside](#using-it-from-portside)
 - [What is synced, and what never is](#what-is-synced-and-what-never-is)
 - [Organizations, teams and permissions](#organizations-teams-and-permissions)
 - [How syncing works](#how-syncing-works)
@@ -43,13 +43,13 @@ The image runs as the unprivileged `node` user, keeps its data in the `/data` vo
 on `/v1/health`.
 
 For anything beyond a trusted LAN, serve it over HTTPS: set `SYNC_TLS_CERT`/`SYNC_TLS_KEY` or put a reverse
-proxy (Caddy, nginx, Traefik) in front. Dispatch warns before signing in over plain HTTP to a non-local
+proxy (Caddy, nginx, Traefik) in front. Portside warns before signing in over plain HTTP to a non-local
 address.
 
 **Backups:** stop the server (or use `sqlite3 sync.db ".backup copy.db"`) and copy `sync.db`. Every client also
 keeps a full local copy of each linked workspace.
 
-## Using it from Dispatch
+## Using it from Portside
 
 Click **Sync** in the status bar (bottom right). The status bar always shows the state of the current
 workspace: *Local only*, *Synced*, *N changes not synced*, *Syncing…*, *N sync conflicts*, *Sync failed* or
@@ -154,20 +154,20 @@ conflict).
   username and address (after 5 failures, an exponentially growing lockout up to 15 minutes).
 - Sessions: random bearer tokens (`dsy_…`); the server stores only their SHA-256. Signing out revokes the
   token; changing the password revokes all of them. A token rejected by the server signs the client out.
-  On the client the token is stored encrypted with the rest of Dispatch's secrets.
+  On the client the token is stored encrypted with the rest of Portside's secrets.
 - The first account can be created only while there are no users, and only with `SYNC_SETUP_TOKEN` when one
   is set.
 - Every workspace endpoint checks the caller's effective role, and every collection is filtered by the caller's
   collection role before anything is returned (changes, history, old revisions, access lists): non-members get
   neither names nor contents. Changes are checked one by one before the current version is revealed. Requests
   are limited to 25 MB and 5,000 changes per push. Responses are `no-store`.
-- The Dispatch app additionally refuses to send requests for a viewer and to save, delete or export for viewers
+- The Portside app additionally refuses to send requests for a viewer and to save, delete or export for viewers
   and testers. This is a convenience on the user's own computer; the boundary is what the server sends and
   accepts, and credentials kept in a collection only reach its members.
 - The server is trusted with collection contents (URLs, bodies, scripts, initial variable values) but never
   receives secret values in clear text, current values or OAuth tokens. Use HTTPS so they are also protected
   in transit.
-- Dispatch's own UI talks to the sync server only through the local Dispatch server, which allows a fixed
+- Portside's own UI talks to the sync server only through the local Portside server, which allows a fixed
   list of sync endpoints.
 
 ## Protocol reference
@@ -175,13 +175,13 @@ conflict).
 Protocol version 1. HTTP + JSON, every path under `/v1`. Signed-in requests send
 `Authorization: Bearer <token>`. Errors are `{ "error": "message" }` with a 4xx/5xx status (401 = not signed
 in, 403 = role too low, 404 = not found *or no access*, 409 = conflict with server state, 429 = throttled).
-Any server that implements these endpoints works with Dispatch.
+Any server that implements these endpoints works with Portside.
 
 ### Public
 
 | Method & path | Body | Response |
 | --- | --- | --- |
-| `GET /v1/health` | | `{ ok, server: "dispatch-sync", version, protocol: 1, features: ["collection-access"], setupNeeded }` |
+| `GET /v1/health` | | `{ ok, server: "portside-sync", version, protocol: 1, features: ["collection-access"], setupNeeded }` |
 | `POST /v1/setup` | `{ username, password, name?, org?, setupToken?, device? }` | `{ user, org, token }` (409 once set up) |
 | `POST /v1/auth/login` | `{ username, password, device? }` | `{ token, user }` |
 

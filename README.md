@@ -1,42 +1,42 @@
 <p align="center"><img src="site/icon.png" width="80" alt=""></p>
 
-<h1 align="center">Dispatch</h1>
+<h1 align="center">Portside</h1>
 
-<p align="center"><b>The API client that stays on your machine.</b><br>Free and open source. Postman-compatible collections and scripts, gRPC, MQTT, Socket.IO, mock servers and a runner. No account, no cloud.</p>
+<p align="center"><b>The API client that stays on your side.</b><br>Free and open source. Postman-compatible collections and scripts, gRPC, MQTT, Socket.IO, mock servers and a runner. No account, no cloud.</p>
 
 <p align="center">
-  <a href="https://github.com/owujib/self-rest/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/owujib/self-rest?color=ff6c37"></a>
-  <a href="https://github.com/owujib/self-rest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/owujib/self-rest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/owujib/portside/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/owujib/portside?color=ff6c37"></a>
+  <a href="https://github.com/owujib/portside/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/owujib/portside/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-555">
 </p>
 
 <p align="center">
-  <a href="https://owujib.github.io/self-rest/"><b>Website</b></a> ·
-  <a href="https://owujib.github.io/self-rest/#download"><b>Download</b></a> ·
+  <a href="https://owujib.github.io/portside/"><b>Website</b></a> ·
+  <a href="https://owujib.github.io/portside/#download"><b>Download</b></a> ·
   <a href="docs/USER-GUIDE.md">User guide</a> ·
   <a href="docs/PRO-COURSE.md">Video course</a>
 </p>
 
-![Dispatch showing a request and its JSON response](docs/images/03-request-response.png)
+![Portside showing a request and its JSON response](docs/images/03-request-response.png)
 
 ## Download
 
 | System | Download |
 | --- | --- |
-| Windows 10 and 11 | [Dispatch-windows-x64.exe](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-windows-x64.exe) |
-| macOS, Apple silicon | [Dispatch-macos-arm64.dmg](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-macos-arm64.dmg) |
-| macOS, Intel | [Dispatch-macos-x64.dmg](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-macos-x64.dmg) |
-| Linux x64 | [Dispatch-linux-x64.tar.gz](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-linux-x64.tar.gz) |
-| Linux arm64 | [Dispatch-linux-arm64.tar.gz](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-linux-arm64.tar.gz) |
+| Windows 10 and 11 | [Portside-windows-x64.exe](https://github.com/owujib/portside/releases/latest/download/Portside-windows-x64.exe) |
+| macOS, Apple silicon | [Portside-macos-arm64.dmg](https://github.com/owujib/portside/releases/latest/download/Portside-macos-arm64.dmg) |
+| macOS, Intel | [Portside-macos-x64.dmg](https://github.com/owujib/portside/releases/latest/download/Portside-macos-x64.dmg) |
+| Linux x64 | [Portside-linux-x64.tar.gz](https://github.com/owujib/portside/releases/latest/download/Portside-linux-x64.tar.gz) |
+| Linux arm64 | [Portside-linux-arm64.tar.gz](https://github.com/owujib/portside/releases/latest/download/Portside-linux-arm64.tar.gz) |
 
-The apps aren't code-signed yet, so Windows and macOS warn you the first time you open one: on Windows click *More info › Run anyway*; on macOS use *System Settings › Privacy & Security › Open Anyway*. The app window uses a Chromium-based browser you already have (Edge, Chrome, Chromium or Brave). Checksums are on the [releases page](https://github.com/owujib/self-rest/releases).
+The apps aren't code-signed yet, so Windows and macOS warn you the first time you open one: on Windows click *More info › Run anyway*; on macOS use *System Settings › Privacy & Security › Open Anyway*. The app window uses a Chromium-based browser you already have (Edge, Chrome, Chromium or Brave). Checksums are on the [releases page](https://github.com/owujib/portside/releases).
 
 ## What it is
 
 A self-hosted API client in the spirit of Postman (version 2). Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account; an optional sync server you host yourself can share workspaces with a team (see [docs/SYNC.md](docs/SYNC.md)). Data is stored in a local SQLite database under `./data`, with secrets encrypted.
 
-**Documentation:** [pro course](docs/PRO-COURSE.md) ([video](docs/video/dispatch-pro-course.webm), [part 2: what's new](docs/video/dispatch-whats-new.webm)) · [user guide](docs/USER-GUIDE.md) · [self-hosting for companies](docs/SELF-HOSTING.md) · [customizing](docs/CUSTOMIZING.md) · [all docs](docs/README.md) · [HTML version](docs/site/index.html)
+**Documentation:** [getting started](docs/GETTING-STARTED.md) · [feature tour](docs/FEATURES.md) · [FAQ](docs/FAQ.md) · [pro course](docs/PRO-COURSE.md) ([video](docs/video/portside-pro-course.webm), [part 2: what's new](docs/video/portside-whats-new.webm)) · [user guide](docs/USER-GUIDE.md) · [self-hosting for companies](docs/SELF-HOSTING.md) · [customizing](docs/CUSTOMIZING.md) · [all docs](docs/README.md) · [on the website](https://owujib.github.io/portside/docs/)
 
 ## Quick start
 
@@ -78,21 +78,21 @@ npm run build:exe
 
 | OS | Output | Run it |
 | --- | --- | --- |
-| Windows | `release\Dispatch.exe` | Double-click. SmartScreen may say "Windows protected your PC" the first time: **More info → Run anyway** |
-| macOS | `release/Dispatch` (ad-hoc signed during the build) | Double-click, or `./release/Dispatch`. Because you built it yourself, Gatekeeper does not block it |
-| Linux | `release/Dispatch` | `./release/Dispatch`, or make a desktop launcher that runs it |
+| Windows | `release\Portside.exe` | Double-click. SmartScreen may say "Windows protected your PC" the first time: **More info → Run anyway** |
+| macOS | `release/Portside` (ad-hoc signed during the build) | Double-click, or `./release/Portside`. Because you built it yourself, Gatekeeper does not block it |
+| Linux | `release/Portside` | `./release/Portside`, or make a desktop launcher that runs it |
 
 How it behaves:
 
-- Opens in its own window using a Chromium-based browser in "app mode": Edge (built into Windows), Chrome, Chromium, Brave or Vivaldi. Set `DISPATCH_BROWSER` to a browser binary to pick one. With none installed it opens your default browser instead. Closing the window quits Dispatch.
+- Opens in its own window using a Chromium-based browser in "app mode": Edge (built into Windows), Chrome, Chromium, Brave or Vivaldi. Set `PORTSIDE_BROWSER` to a browser binary to pick one. With none installed it opens your default browser instead. Closing the window quits Portside.
 - The server and UI are inside the binary, which picks a free local port each time, so it never clashes with other apps. Launching it again opens another window on the running instance.
 - About 90 MB, because it carries its own Node.js runtime; nothing else is needed to run it.
-- **Portable mode:** create a folder named `Dispatch Data` next to the binary and everything is stored there instead (handy on a USB stick).
+- **Portable mode:** create a folder named `Portside Data` next to the binary and everything is stored there instead (handy on a USB stick).
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| Data | `%APPDATA%\Dispatch\data` | `~/Library/Application Support/Dispatch/data` | `~/.local/share/Dispatch/data` |
-| Logs | `%LOCALAPPDATA%\Dispatch\logs\dispatch.log` | `~/Library/Caches/Dispatch/logs/dispatch.log` | `~/.cache/Dispatch/logs/dispatch.log` |
+| Data | `%APPDATA%\Portside\data` | `~/Library/Application Support/Portside/data` | `~/.local/share/Portside/data` |
+| Logs | `%LOCALAPPDATA%\Portside\logs\portside.log` | `~/Library/Caches/Portside/logs/portside.log` | `~/.cache/Portside/logs/portside.log` |
 | Secret key protection | Windows account (DPAPI) | key file readable only by you | key file readable only by you |
 
 Environment variables:
@@ -100,10 +100,10 @@ Environment variables:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `4000` | HTTP port |
-| `HOST` | `127.0.0.1` | Bind address. Only change it if you set `DISPATCH_AUTH` too |
-| `DISPATCH_DATA` | `./data` | Where workspaces, history, cookies and uploaded files are stored |
-| `DISPATCH_AUTH` | (none) | `user:pass`. Requires HTTP basic auth for the whole UI/API (mock URLs stay open) |
-| `DISPATCH_DEFAULTS` | (none) | Organization defaults file (proxy, CA, sync server…), see [docs/CUSTOMIZING.md](docs/CUSTOMIZING.md#2-organization-defaults) |
+| `HOST` | `127.0.0.1` | Bind address. Only change it if you set `PORTSIDE_AUTH` too |
+| `PORTSIDE_DATA` | `./data` | Where workspaces, history, cookies and uploaded files are stored |
+| `PORTSIDE_AUTH` | (none) | `user:pass`. Requires HTTP basic auth for the whole UI/API (mock URLs stay open) |
+| `PORTSIDE_DEFAULTS` | (none) | Organization defaults file (proxy, CA, sync server…), see [docs/CUSTOMIZING.md](docs/CUSTOMIZING.md#2-organization-defaults) |
 
 Try it offline: import `examples/demo.postman_collection.json`, create an environment with `baseUrl = http://localhost:4000`, and run it. It targets the built-in `/echo` endpoint.
 
@@ -202,10 +202,10 @@ Try it offline: import `examples/demo.postman_collection.json`, create an enviro
 
 ```bash
 # run a collection file (Postman/OpenAPI/etc.)
-npx dispatch run examples/demo.postman_collection.json --env-var baseUrl=http://localhost:4000
+npx portside run examples/demo.postman_collection.json --env-var baseUrl=http://localhost:4000
 
 # run a collection saved in your workspace, by name
-npx dispatch run "Dispatch Demo" -e "Local" -n 3 -d data.csv --reporter-json report.json
+npx portside run "Portside Demo" -e "Local" -n 3 -d data.csv --reporter-json report.json
 ```
 
 Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations`, `-d/--data <csv|json>`, `--folder <name>`, `--delay <ms>`, `--bail`, `--insecure`, `--timeout <ms>`, `--workspace <name>`, `--env-var key=value`, `--spec <openapi.yaml>` (check responses against a spec), `--no-contract`, `--reporter-json <file>`. Exits with code 1 when any test or request fails, including responses that break the collection's OpenAPI spec.
@@ -213,7 +213,7 @@ Options: `-e/--environment <file|name>`, `-g/--globals <file>`, `-n/--iterations
 Export a collection as an OpenAPI 3.0 spec:
 
 ```bash
-npx dispatch openapi "Dispatch Demo" -o openapi.yaml   # .json for JSON; without -o it prints YAML
+npx portside openapi "Portside Demo" -o openapi.yaml   # .json for JSON; without -o it prints YAML
 ```
 
 ## Keyboard shortcuts
@@ -243,7 +243,7 @@ npx dispatch openapi "Dispatch Demo" -o openapi.yaml   # .json for JSON; without
 ## Security notes
 
 - Scripts run in a separate Node process under Node's permission model: they cannot write files, start programs or read outside the app folder, and a runaway script is stopped after its timeout. Scripts can still make network requests (`pm.sendRequest`), so only run collections you trust.
-- The server binds to `127.0.0.1` by default and its API only answers the app window: requests need the per-launch session token, and other origins and host names are refused. If you expose it on a network, also set `DISPATCH_AUTH`.
+- The server binds to `127.0.0.1` by default and its API only answers the app window: requests need the per-launch session token, and other origins and host names are refused. If you expose it on a network, also set `PORTSIDE_AUTH`.
 - Secret values (auth credentials, secret variables, vault, OAuth tokens), history, saved responses and run results are encrypted at rest. Collections themselves (URLs, bodies, scripts) are stored readable.
 
 ## Optional sync server

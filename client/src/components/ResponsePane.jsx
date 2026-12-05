@@ -264,8 +264,8 @@ export default function ResponsePane({ tab }) {
       if (view !== 'pretty') setTabUi(tab.id, { resView: 'pretty' });
       setTimeout(() => viewRef.current && openSearchPanel(viewRef.current), 30);
     };
-    window.addEventListener('dispatch:find-response', onFind);
-    return () => window.removeEventListener('dispatch:find-response', onFind);
+    window.addEventListener('portside:find-response', onFind);
+    return () => window.removeEventListener('portside:find-response', onFind);
   }, [tab.id, resTab, view]);
   const blobUrl = useMemo(() => {
     if (!['image', 'pdf', 'media'].includes(kind)) return null;
@@ -433,7 +433,7 @@ export default function ResponsePane({ tab }) {
                 <div className="large-body">
                   <Icon name="file" size={22} />
                   <div className="err-title">Response is {fmtBytes(decoded.bytes.length)}</div>
-                  <p className="hint">Bodies larger than {fmtBytes(LARGE_BODY)} are not displayed automatically because rendering them can make Dispatch unresponsive. Tests, JSONPath and scripts still see the full body.</p>
+                  <p className="hint">Bodies larger than {fmtBytes(LARGE_BODY)} are not displayed automatically because rendering them can make Portside unresponsive. Tests, JSONPath and scripts still see the full body.</p>
                   <div className="row gap center-row">
                     <button className="btn btn-sm" onClick={() => downloadBlob(`response.${ext}`, new Blob([decoded.bytes], { type: r.contentType }))}>
                       Save response to file
@@ -530,8 +530,8 @@ function errorHelp(error, url) {
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return { title: 'Host not found', tips: [`The host name ${host ? '"' + host.split(':')[0] + '" ' : ''}could not be resolved. Check for typos, your network, or a variable that resolves to the wrong value.`] };
   if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') return { title: 'Request timed out', tips: ['The server did not respond in time. Increase the timeout in the request Settings or in Settings → General.'] };
   if (code === 'ECONNRESET' || code === 'EPIPE') return { title: 'Connection reset', tips: ['The server closed the connection. It may have crashed, rejected the request size, or expect HTTPS instead of HTTP (or the reverse).'] };
-  if (code === 'DISPATCH_OFFLINE') return { title: `${NAME} is not responding`, tips: [`The request was not sent: this window lost its connection to the ${NAME} app (it was closed, restarted or crashed). Start ${NAME} again, then reload this window (Ctrl+R).`] };
-  if (code === 'DISPATCH_SESSION') return { title: 'Session expired', tips: [`${NAME} was restarted, so this window's session is no longer valid. Open ${NAME} again from its app window or start command.`] };
+  if (code === 'PORTSIDE_OFFLINE') return { title: `${NAME} is not responding`, tips: [`The request was not sent: this window lost its connection to the ${NAME} app (it was closed, restarted or crashed). Start ${NAME} again, then reload this window (Ctrl+R).`] };
+  if (code === 'PORTSIDE_SESSION') return { title: 'Session expired', tips: [`${NAME} was restarted, so this window's session is no longer valid. Open ${NAME} again from its app window or start command.`] };
   if (code === 'ECANCELLED') return { title: 'Request cancelled', tips: [] };
   if (code === 'PRE_REQUEST_SCRIPT_ERROR') return { title: 'Pre-request script error', tips: ['Fix the script and send again. Errors are also listed in the Console.'] };
   if (code === 'UNRESOLVED_VARIABLE') return { title: 'Unresolved variable', tips: ['Select an environment that defines it, or add it to the collection variables or globals.'] };

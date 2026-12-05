@@ -1,10 +1,10 @@
-# Dispatch user guide
+# Portside user guide
 
-A step-by-step guide to working with Dispatch, a self-hosted API client in the spirit of Postman. It is written
+A step-by-step guide to working with Portside, a self-hosted API client in the spirit of Postman. It is written
 for everyone who sends API requests: developers, testers, support engineers. Your administrator may have set up
 parts of it for you (a proxy, a company certificate, a sync server); this guide tells you where.
 
-> The screenshots use a demo **Payments API** collection that is served by Dispatch's own mock server, so you
+> The screenshots use a demo **Payments API** collection that is served by Portside's own mock server, so you
 > can reproduce every step offline. They were generated from the real app with `scripts/docs-screenshots.mjs`.
 
 **Contents**
@@ -36,16 +36,16 @@ You need one of these, depending on what your company gives you:
 
 | You have | Do this |
 | --- | --- |
-| **`Dispatch.exe`** (Windows) or **`Dispatch`** (macOS / Linux) | Double-click it. It opens in its own window. On Windows, if SmartScreen says *Windows protected your PC*, choose **More info → Run anyway** (it is shown for apps that are not signed by a publisher). |
-| **The source folder** | Install [Node.js](https://nodejs.org) 22.13 or newer, then double-click `start.cmd` (Windows) or run `./start.sh` (macOS/Linux). The first start installs and builds for about a minute; later starts take a second. Dispatch opens at `http://localhost:4000`. |
-| **A web address** from your team (for example `https://dispatch.corp.example`) | Open it in your browser and sign in with the user name and password your administrator gave you. |
+| **`Portside.exe`** (Windows) or **`Portside`** (macOS / Linux) | Double-click it. It opens in its own window. On Windows, if SmartScreen says *Windows protected your PC*, choose **More info → Run anyway** (it is shown for apps that are not signed by a publisher). |
+| **The source folder** | Install [Node.js](https://nodejs.org) 22.13 or newer, then double-click `start.cmd` (Windows) or run `./start.sh` (macOS/Linux). The first start installs and builds for about a minute; later starts take a second. Portside opens at `http://localhost:4000`. |
+| **A web address** from your team (for example `https://portside.corp.example`) | Open it in your browser and sign in with the user name and password your administrator gave you. |
 
 Starting it a second time just opens another window on the running app. Closing the window (or **File › Quit**)
 stops it.
 
 The first time, you see an empty workspace:
 
-![Dispatch on first start: an empty workspace with "Create collection" and "New HTTP request"](images/01-first-start.png)
+![Portside on first start: an empty workspace with "Create collection" and "New HTTP request"](images/01-first-start.png)
 
 ## 2. A tour of the window
 
@@ -66,7 +66,7 @@ The first time, you see an empty workspace:
 ## 3. Send your first request
 
 1. Click **New HTTP request** (or press **Ctrl+T**).
-2. Type a URL, for example `http://localhost:4000/echo?hello=world` (Dispatch's built-in echo endpoint, which
+2. Type a URL, for example `http://localhost:4000/echo?hello=world` (Portside's built-in echo endpoint, which
    returns what it receives). Query parameters appear in the **Params** table as you type, and edits in the
    table update the URL.
 3. Pick a method from the drop-down next to the URL, or type your own (for example `PURGE`).
@@ -76,7 +76,7 @@ If something is wrong before sending (an empty URL, a variable that is not defin
 name with invalid characters, JSON that does not parse), a message appears under the URL bar and, for errors, the
 request is not sent.
 
-**Tip:** paste a whole `curl` command into the URL bar. Dispatch turns it into a request with its method,
+**Tip:** paste a whole `curl` command into the URL bar. Portside turns it into a request with its method,
 headers, authentication and body.
 
 To keep the request, press **Ctrl+S**: choose a name and a collection (or create one).
@@ -95,7 +95,7 @@ request, and `{{variables}}` work in URLs, messages, topics, events and metadata
 | MQTT | `mqtt://`, `mqtts://`, `ws://`, `wss://` | Messages to a topic at QoS 0, 1 or 2, optionally retained. The **Subscriptions** tab lists the topics subscribed to on connect (`+` and `#` wildcards); while connected, subscribe and unsubscribe right away. **Connection**: client ID, user name and password, keep alive, clean session and a last will. MQTT 3.1.1. |
 | gRPC | `grpc://host:port`, `grpcs://` for TLS | Pick a method, write the request message as JSON (**Use example message** fills in every field), press **Invoke**. Server streams list each response; for client and bidirectional streams, **Send** adds messages and **End stream** finishes. The status (`0 OK`, `5 NOT_FOUND`…) and trailers end each call. Metadata goes in the **Metadata** tab, a deadline in Settings. |
 
-**gRPC services.** By default Dispatch asks the server for its services (*server reflection*). For servers
+**gRPC services.** By default Portside asks the server for its services (*server reflection*). For servers
 without reflection, paste the `.proto` files on the **Service definition** tab (one after another if there are
 several; the `google/protobuf` well-known types are built in). After a reflection connect, *Save the definition
 from reflection here* keeps it with the request. Messages use the protobuf JSON mapping: field names in
@@ -155,7 +155,7 @@ run › iteration data from a runner data file › the active **environment** �
 
 ## 6. Authorization
 
-Open the **Authorization** tab of a request, folder or collection and pick a type. Dispatch builds the header (or
+Open the **Authorization** tab of a request, folder or collection and pick a type. Portside builds the header (or
 query parameter) when you send; the **Headers** tab shows what was added.
 
 ![A collection using Bearer Token with {{apiKey}}](images/10-auth-collection.png)
@@ -184,7 +184,7 @@ variable. Secret fields are masked, encrypted at rest and left out of exports un
 - **Body** modes: *none*, *form-data* (text fields and file uploads, several files per key), *x-www-form-urlencoded*,
   *raw* (JSON, XML, HTML, JavaScript, text; **Beautify** formats it), *binary* (a file), *GraphQL* (query and
   variables, with schema fetching).
-- **Headers:** your headers, plus the ones Dispatch adds automatically (User-Agent, Accept, Content-Type…), shown
+- **Headers:** your headers, plus the ones Portside adds automatically (User-Agent, Accept, Content-Type…), shown
   when you click *N hidden*. Untick an automatic header to stop sending it; Host and Content-Length are always
   calculated.
 
@@ -232,7 +232,7 @@ pm.environment.set('lastPaymentId', pm.response.json().data[0].id); // used by "
   anyway*.
 - **Cookies, Headers, Test Results, Timeline** (DNS, TCP, TLS, time to first byte, download, and every redirect).
 - The clock icon keeps the last 10 responses of each request: open an older one or compare two side by side.
-- When sending fails, Dispatch says why (connection refused, host not found, timeout, certificate problem, script
+- When sending fails, Portside says why (connection refused, host not found, timeout, certificate problem, script
   error) and what to try, with **Retry** and **View in Console**.
 
 ## 10. Run a whole collection
@@ -247,12 +247,12 @@ Each run is saved: the collection's **Runs** tab lists them. **Export results** 
 a terminal or CI pipeline, use the command-line runner:
 
 ```bash
-# with files exported from Dispatch (collection › Export, environment › Export)
-npx dispatch run payments.postman_collection.json -e staging.postman_environment.json --reporter-json report.json
+# with files exported from Portside (collection › Export, environment › Export)
+npx portside run payments.postman_collection.json -e staging.postman_environment.json --reporter-json report.json
 ```
 
 It exits with code 1 when a request or test fails, so a pipeline stops. It can also run a collection by name from
-a data folder: `DISPATCH_DATA=<data folder> npx dispatch run "Payments API" -e Staging`.
+a data folder: `PORTSIDE_DATA=<data folder> npx portside run "Payments API" -e Staging`.
 
 ### Check responses against your API spec (contract tests)
 
@@ -277,14 +277,14 @@ from Postman. On the command line:
 
 ```bash
 # check a Postman collection file against a spec
-npx dispatch run payments.postman_collection.json -e staging.postman_environment.json --spec openapi.yaml
+npx portside run payments.postman_collection.json -e staging.postman_environment.json --spec openapi.yaml
 # skip the checks for a collection that has a spec
-npx dispatch run "Payments API" --no-contract
+npx portside run "Payments API" --no-contract
 ```
 
 The spec isn't included when you export a collection to Postman format; use `--spec` in CI instead.
 
-**Monitors** (sidebar) run a collection on a schedule while Dispatch is running and keep a history with response
+**Monitors** (sidebar) run a collection on a schedule while Portside is running and keep a history with response
 times.
 
 ## 11. Mock servers
@@ -328,7 +328,7 @@ variables* fills in their current values. **Ctrl+Shift+C** copies the request as
 | Postman environments, globals, data dumps | A data dump brings a whole Postman account export |
 | OpenAPI 3.x, Swagger 2.0 (JSON or YAML) | Folders by tag, path variables, example bodies, and a saved example for every response (see below) |
 | Insomnia v4, HAR, cURL | |
-| Dispatch workspace backup | Everything in a workspace |
+| Portside workspace backup | Everything in a workspace |
 
 **Example responses from OpenAPI.** Each response in the spec becomes a saved example under its request, ready
 for docs and mock servers:
@@ -343,7 +343,7 @@ for docs and mock servers:
   example (*sold* and *sold*), the saved example uses those inputs, and the mock server and Postman export keep them.
 
 **When the spec changes.** Import the new version the same way. If a collection already came from that spec
-(same title), Dispatch asks whether to **update it** or import a new copy; you can also use **Update from a
+(same title), Portside asks whether to **update it** or import a new copy; you can also use **Update from a
 newer version…** on the collection's *API spec* tab. Before anything is saved you see what will change:
 
 - new operations are added, in the folder of their tag;
@@ -375,12 +375,12 @@ spec* tab) writes a YAML spec of its HTTP requests:
 - when the collection has an API spec (imported from OpenAPI, or attached), the responses keep that spec's
   schemas, descriptions and components, so an imported spec survives the round trip.
 
-From the command line: `dispatch openapi "My API" -o openapi.yaml` (a `.json` name writes JSON; without `-o`
+From the command line: `portside openapi "My API" -o openapi.yaml` (a `.json` name writes JSON; without `-o`
 the spec goes to the screen), also for a collection file.
 
 ## 14. Work with your team (sync)
 
-Dispatch keeps everything on your computer. If your company runs a **Dispatch sync server**, you can share
+Portside keeps everything on your computer. If your company runs a **Portside sync server**, you can share
 workspaces with colleagues or between your own computers. Nothing is shared until you link a workspace, and you
 choose who sees it.
 
@@ -398,7 +398,7 @@ The status bar always tells you where you stand: *Local only*, *Synced*, *N chan
 
 ![Connecting to a new sync server: creating the first account](images/27-sync-setup.png)
 
-Your password is not stored; the computer keeps an encrypted session token. Dispatch warns you if the address
+Your password is not stored; the computer keeps an encrypted session token. Portside warns you if the address
 uses plain `http://` over the network.
 
 ### Share a workspace
@@ -565,7 +565,7 @@ On macOS use ⌘ instead of Ctrl.
 - **Moving to a new computer:** export your workspaces with *Include secrets* (Settings › Data or File ›
   Workspaces and export) and import them there, or use a sync server. Copying the data folder alone is not enough
   on Windows: the secrets are tied to your Windows account.
-- Dispatch contacts nothing on its own: no telemetry, no update checks, no cloud. Only the requests you send, and
+- Portside contacts nothing on its own: no telemetry, no update checks, no cloud. Only the requests you send, and
   the sync server if you connect to one.
 
 ## 18. Troubleshooting
@@ -578,12 +578,12 @@ On macOS use ⌘ instead of Ctrl.
 | *Unresolved variable* | Select the environment that defines it, or add it (hover the red variable to add it in place). |
 | *Request timed out* | Raise the timeout in the request's Settings or in Settings › General. |
 | Requests work in the browser but not here | You may need the company proxy: Settings › Proxy. |
-| *Dispatch is not responding* | The app was closed or crashed. Start it again and reload the window (Ctrl+R). |
-| *Session expired* | Dispatch was restarted: open it again from its window or start menu entry. |
+| *Portside is not responding* | The app was closed or crashed. Start it again and reload the window (Ctrl+R). |
+| *Session expired* | Portside was restarted: open it again from its window or start menu entry. |
 | Sync says *Signed out* | Your session ended (for example after a password change): sign in again in the Sync window. |
 | Something else | **Help › About** shows the version and the data and log folders; **Copy details** gives your administrator what they need. |
 
 ![Help › About, with Copy details](images/25-about.png)
 
 **About this guide:** the screenshots come from `scripts/docs-screenshots.mjs`. After customizing or upgrading
-Dispatch, run it again to refresh them (see [CUSTOMIZING.md](CUSTOMIZING.md)).
+Portside, run it again to refresh them (see [CUSTOMIZING.md](CUSTOMIZING.md)).

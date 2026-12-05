@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Dispatch CLI: run collections from the terminal / CI (Newman-style).
+// Portside CLI: run collections from the terminal / CI (Newman-style).
 //
-//   dispatch run <collection.json | "Collection Name"> [options]
+//   portside run <collection.json | "Collection Name"> [options]
 //
 // Options:
 //   -e, --environment <file|name>   Postman environment file, or environment name in the workspace
@@ -19,9 +19,10 @@
 //   --spec <openapi.yaml|json>      Check every response against this OpenAPI/Swagger spec (contract tests)
 //   --no-contract                   Don't check responses against the collection's spec
 //
-//   dispatch openapi <collection.json | "Collection Name"> [-o openapi.yaml]
+//   portside openapi <collection.json | "Collection Name"> [-o openapi.yaml]
 //
 //   Writes the collection as an OpenAPI 3.0 document (YAML, or JSON when the output file ends in .json).
+import '../shared/legacy-env.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CookieJar } from 'tough-cookie';
@@ -92,10 +93,10 @@ class MemoryStore {
 }
 
 const usage = () =>
-  console.log(`Usage: dispatch run <collection.json | "Collection Name"> [-e env] [-n iterations] [-d data.csv] [--folder name] [--bail] [--insecure] [--spec openapi.yaml] [--no-contract] [--reporter-json out.json]
-       dispatch openapi <collection.json | "Collection Name"> [-o openapi.yaml]`);
+  console.log(`Usage: portside run <collection.json | "Collection Name"> [-e env] [-n iterations] [-d data.csv] [--folder name] [--bail] [--insecure] [--spec openapi.yaml] [--no-contract] [--reporter-json out.json]
+       portside openapi <collection.json | "Collection Name"> [-o openapi.yaml]`);
 
-/** dispatch openapi: the collection as an OpenAPI 3.0 document, to stdout or a file. */
+/** portside openapi: the collection as an OpenAPI 3.0 document, to stdout or a file. */
 function exportCommand(target, args) {
   let collection;
   if (fs.existsSync(target)) collection = importAny(fs.readFileSync(target, 'utf8'), path.basename(target)).collections[0];
@@ -199,7 +200,7 @@ async function main() {
     data = args.data.endsWith('.json') ? JSON.parse(text) : parseCsv(text, { columns: true, skip_empty_lines: true });
   }
 
-  console.log(`\n${bold('dispatch')}\n\n${bold(collection.name)}${folderId ? ' › ' + args.folder : ''}\n`);
+  console.log(`\n${bold('portside')}\n\n${bold(collection.name)}${folderId ? ' › ' + args.folder : ''}\n`);
   if (contract) console.log(dim(`Checking responses against ${contract.title} (${contract.spec.openapi ? 'OpenAPI' : 'Swagger'} ${contract.version}, ${contract.operations} operations)\n`));
   let lastIter = -1;
   const summary = await runCollection(

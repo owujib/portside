@@ -144,7 +144,7 @@ export class GrpcClient {
   }
 
   headers(path, metadata = []) {
-    const h = { ':method': 'POST', ':path': path, 'content-type': 'application/grpc+proto', te: 'trailers', 'user-agent': 'dispatch-grpc/2' };
+    const h = { ':method': 'POST', ':path': path, 'content-type': 'application/grpc+proto', te: 'trailers', 'user-agent': 'portside-grpc/2' };
     for (const { key, value } of [...this.metadata, ...metadata]) {
       if (!key) continue;
       const k = key.toLowerCase();

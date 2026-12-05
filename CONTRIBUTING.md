@@ -1,10 +1,10 @@
-# Contributing to Dispatch
+# Contributing to Portside
 
 Thanks for helping. Bug reports, ideas, docs fixes and code are all welcome.
 
 ## Reporting a bug or asking for a feature
 
-Open an [issue](https://github.com/owujib/self-rest/issues/new/choose) and pick a template. For bugs, include your OS, the Dispatch version (app menu › About) and the steps to make it happen. The log is in `%LOCALAPPDATA%\Dispatch\logs` on Windows, `~/Library/Caches/Dispatch/logs` on macOS and `~/.cache/Dispatch/logs` on Linux. Remove tokens and passwords before you paste it.
+Open an [issue](https://github.com/owujib/portside/issues/new/choose) and pick a template. For bugs, include your OS, the Portside version (app menu › About) and the steps to make it happen. The log is in `%LOCALAPPDATA%\Portside\logs` on Windows, `~/Library/Caches/Portside/logs` on macOS and `~/.cache/Portside/logs` on Linux. Remove tokens and passwords before you paste it.
 
 Security problems go privately instead: see [SECURITY.md](SECURITY.md).
 
@@ -13,8 +13,8 @@ Security problems go privately instead: see [SECURITY.md](SECURITY.md).
 You need [Node.js](https://nodejs.org) 22.13 or newer (24 recommended).
 
 ```bash
-git clone https://github.com/owujib/self-rest.git dispatch
-cd dispatch
+git clone https://github.com/owujib/portside.git portside
+cd portside
 npm install
 npm run dev        # UI on http://localhost:5173 with hot reload, API on :4000
 npm test           # all tests (node --test)
@@ -30,17 +30,23 @@ Where things live:
 | `shared/` | Code used by both |
 | `sync-server/` | The optional self-hosted sync server (no npm dependencies) |
 | `desktop/` | The desktop launcher that becomes the single-file app |
-| `bin/` | The `dispatch` command-line runner |
+| `bin/` | The `portside` command-line runner |
 | `docs/` | Guides (Markdown is the source; `npm run docs:site` builds the HTML) |
 | `site/` | The project website |
 | `test/` | Tests |
+
+## The website
+
+`site/` is the landing page and `docs/*.md` are the guides (`npm run docs:site` turns them into HTML in `docs/site`).
+`npm run site` previews both at http://localhost:4700. `npm run site:build` puts everything in one folder,
+`build/website`, which Netlify (`netlify.toml`) and GitHub Pages (`.github/workflows/pages.yml`) publish.
 
 ## Pull requests
 
 - Keep a pull request to one change, and say what it does and why.
 - Add or update a test when you change behaviour, and run `npm test` before you push.
 - If users will notice the change, add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) and update the guide in `docs/` that covers it.
-- Don't add a dependency unless it's really needed: Dispatch ships as one file, and every package makes it bigger.
+- Don't add a dependency unless it's really needed: Portside ships as one file, and every package makes it bigger.
 
 By contributing you agree that your work is released under the [MIT License](LICENSE).
 

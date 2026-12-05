@@ -1,8 +1,8 @@
 // Turns the app made by build-exe.js into the download for this OS, in release/dist/:
-//   Windows -> Dispatch-<version>-windows-x64.exe
-//   macOS   -> Dispatch-<version>-macos-<arm64|x64>.dmg   (Dispatch.app inside, ad-hoc signed)
-//   Linux   -> Dispatch-<version>-linux-<x64|arm64>.tar.gz (binary, icon, .desktop file, install.sh)
-// It also writes a stable-named copy (Dispatch-windows-x64.exe, ...) so links to
+//   Windows -> Portside-<version>-windows-x64.exe
+//   macOS   -> Portside-<version>-macos-<arm64|x64>.dmg   (Portside.app inside, ad-hoc signed)
+//   Linux   -> Portside-<version>-linux-<x64|arm64>.tar.gz (binary, icon, .desktop file, install.sh)
+// It also writes a stable-named copy (Portside-windows-x64.exe, ...) so links to
 // releases/latest/download/<name> never change between versions.
 //   node scripts/build-exe.js && node scripts/package-release.mjs
 import fs from 'node:fs';
@@ -37,7 +37,7 @@ if (os === 'windows') {
   file = `${name}-${pkg.version}-windows-${arch}.exe`;
   fs.copyFileSync(bin, path.join(dist, file));
 } else if (os === 'macos') {
-  // Dispatch.app/Contents/{Info.plist, MacOS/Dispatch, Resources/icon.icns}
+  // Portside.app/Contents/{Info.plist, MacOS/Portside, Resources/icon.icns}
   const app = path.join(stage, `${brand.productName}.app`);
   const contents = path.join(app, 'Contents');
   fs.mkdirSync(path.join(contents, 'MacOS'), { recursive: true });

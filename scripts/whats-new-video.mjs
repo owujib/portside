@@ -1,10 +1,10 @@
-// Records part 2 of the video course, "What's new" (docs/video/dispatch-whats-new.webm), from the real app.
+// Records part 2 of the video course, "What's new" (docs/video/portside-whats-new.webm), from the real app.
 //
 //   npm run build && node scripts/whats-new-video.mjs [--no-voice] [--out <file.webm>] [--frames <dir>]
 //
 // Covers versions 2.2 and 2.3: OpenAPI import with contract checks, updating a collection from a newer spec,
 // export to OpenAPI, Socket.IO, MQTT and gRPC connections, and forks with change requests.
-// 1. Starts a throwaway Dispatch server and the demo servers (scripts/demo-servers.mjs), and drives a headless
+// 1. Starts a throwaway Portside server and the demo servers (scripts/demo-servers.mjs), and drives a headless
 //    Edge/Chrome through each feature.
 // 2. Narration: Windows' OneCore voice "Mark" through Windows.Media.SpeechSynthesis, with SSML pauses and pacing,
 //    when available; captions are always shown.
@@ -22,12 +22,12 @@ const arg = (name) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? process.argv[i + 1] : null;
 };
-const outFile = path.resolve(root, arg('--out') || 'docs/video/dispatch-whats-new.webm');
+const outFile = path.resolve(root, arg('--out') || 'docs/video/portside-whats-new.webm');
 const VOICE = !process.argv.includes('--no-voice') && process.platform === 'win32';
 const PORT = 4640;
 const BASE = `http://localhost:${PORT}`;
 const DEMO = 4930; // gRPC on 4930, MQTT on 4931, Socket.IO on 4932
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-video2-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portside-video2-'));
 const procs = [];
 
 // ---------------------------------------------------------------- scenes
@@ -54,7 +54,7 @@ function yamlPage(name, yaml) {
     .bar{background:#252526;color:#ccc;font:14px 'Segoe UI',sans-serif;padding:10px 18px;border-bottom:1px solid #333}
     .bar b{color:#fff;font-weight:600} pre{margin:0;padding:14px 0} .ln{display:inline-block;width:52px;color:#6e7681;text-align:right;margin-right:18px}
     .k{color:#9cdcfe}.v{color:#ce9178}</style>
-    <div class=bar><b>${esc(name)}</b> &nbsp;·&nbsp; exported by Dispatch</div>
+    <div class=bar><b>${esc(name)}</b> &nbsp;·&nbsp; exported by Portside</div>
     <pre>${lines.map((l, i) => `<span class=ln>${i + 1}</span>${color(l)}`).join('\n')}</pre>`;
 }
 
@@ -108,7 +108,7 @@ async function record() {
   const tab = (name) => p.click('[role=tab]', name);
   const esc = () => p.key('Escape', 'Escape', 0, 27);
 
-  card("What's new in Dispatch", 'Part 2 · versions 2.2 and 2.3', "Hey, welcome back! This is part two. In the next few minutes, I'll show you what's new in Dispatch: API specs that stay in sync, exporting to OpenAPI, three new real-time protocols, and forks with change requests. Let's dive in.", "Hey, welcome back! This is part two. In the next few minutes, I'll show you what's new in Dispatch: A P I specs that stay in sync, exporting to Open A P I, three new real-time protocols, and forks with change requests. Let's dive in.");
+  card("What's new in Portside", 'Part 2 · versions 2.2 and 2.3', "Hey, welcome back! This is part two. In the next few minutes, I'll show you what's new in Portside: API specs that stay in sync, exporting to OpenAPI, three new real-time protocols, and forks with change requests. Let's dive in.", "Hey, welcome back! This is part two. In the next few minutes, I'll show you what's new in Portside: A P I specs that stay in sync, exporting to Open A P I, three new real-time protocols, and forks with change requests. Let's dive in.");
 
   // ---- OpenAPI import
   const OA = 'OpenAPI';
@@ -140,7 +140,7 @@ async function record() {
   await p.click('button', 'Import');
   await p.chooseFiles([ex('bookstore-v1.1.openapi.yaml')], () => p.mouseClick('.modal label', 'Choose files'));
   await p.waitFor("document.querySelector('.modal') && document.querySelector('.modal').innerText.includes('Update it')");
-  await shot(p, 'Update from a newer spec', "Now, I've made a few edits of my own, and the API team ships version 1.1 of the spec. When I import it, Dispatch notices it's the same API, and offers to update my collection instead of making a copy.", ['.modal', null], "Now, I've made a few edits of my own, and the A P I team ships version one point one of the spec. When I import it, Dispatch notices it's the same A P I, and offers to update my collection, instead of making a copy.");
+  await shot(p, 'Update from a newer spec', "Now, I've made a few edits of my own, and the API team ships version 1.1 of the spec. When I import it, Portside notices it's the same API, and offers to update my collection instead of making a copy.", ['.modal', null], "Now, I've made a few edits of my own, and the A P I team ships version one point one of the spec. When I import it, Portside notices it's the same A P I, and offers to update my collection, instead of making a copy.");
   await p.click('.modal button', 'Update it');
   await p.waitFor("document.querySelector('.spec-merge')", 15000);
   await p.eval("document.querySelectorAll('.spec-merge .merge-head').forEach((b) => b.getAttribute('aria-expanded') === 'false' && b.click())");
@@ -168,7 +168,7 @@ async function record() {
     name: 'Realtime demos',
     items: [
       newWsRequest({ protocol: 'socketio', name: 'Order events', url: `http://${host}:${DEMO + 2}`, messages: [{ id: uid(), name: 'Order placed', event: 'order:placed', ack: true, text: '{\n  "orderId": 501,\n  "items": 2\n}' }] }),
-      newWsRequest({ protocol: 'mqtt', name: 'Kitchen sensors', url: `mqtt://${host}:${DEMO + 1}`, messages: [{ id: uid(), name: 'Temperature', topic: 'sensors/kitchen/temperature', qos: 1, retain: true, text: '{\n  "celsius": 21.5\n}' }], mqtt: { clientId: 'dispatch-demo', username: '', password: '', keepalive: 60, clean: true, subscriptions: [{ id: uid(), topic: 'sensors/#', qos: 1, enabled: true }] } }),
+      newWsRequest({ protocol: 'mqtt', name: 'Kitchen sensors', url: `mqtt://${host}:${DEMO + 1}`, messages: [{ id: uid(), name: 'Temperature', topic: 'sensors/kitchen/temperature', qos: 1, retain: true, text: '{\n  "celsius": 21.5\n}' }], mqtt: { clientId: 'portside-demo', username: '', password: '', keepalive: 60, clean: true, subscriptions: [{ id: uid(), topic: 'sensors/#', qos: 1, enabled: true }] } }),
       newWsRequest({ protocol: 'grpc', name: 'Greeter', url: `grpc://${host}:${DEMO}`, messages: [{ id: uid(), name: 'Say hello', text: '{\n  "name": "Ada"\n}' }, { id: uid(), name: 'Count to five', text: '{\n  "to": 5\n}' }] }),
     ],
   });
@@ -205,12 +205,12 @@ async function record() {
   await p.click('.btn-send', 'Connect');
   await p.waitFor("document.querySelector('.grpc-method-bar .dd')", 10000);
   await p.click('.grpc-method-bar .dd');
-  await shot(p, 'gRPC', "And gRPC. Point Dispatch at the server, hit Connect, and it asks the server for its services, using reflection. No proto files needed, though you can paste them in when a server doesn't support it.", ['.dd-menu', null], "And G R P C Point Dispatch at the server, hit Connect, and it asks the server for its services, using reflection. No proto files needed, though you can paste them in when a server doesn't support it.");
+  await shot(p, 'gRPC', "And gRPC. Point Portside at the server, hit Connect, and it asks the server for its services, using reflection. No proto files needed, though you can paste them in when a server doesn't support it.", ['.dd-menu', null], "And G R P C Point Portside at the server, hit Connect, and it asks the server for its services, using reflection. No proto files needed, though you can paste them in when a server doesn't support it.");
   await p.click('.dd-menu [role=option]', 'Greeter / SayHello');
   await p.click('.ws-send-row .btn-primary', 'Invoke');
   await p.waitFor("document.body.innerText.includes('Hello Ada')", 10000);
   await sleep(600);
-  await shot(p, 'gRPC', 'Pick a method, write the message as JSON, or let Dispatch fill in an example, and invoke. You get the response, the status code and the trailers.', ['.response', null, 0], 'Pick a method, write the message as Jason, or let Dispatch fill in an example, and invoke. You get the response, the status code, and the trailers.');
+  await shot(p, 'gRPC', 'Pick a method, write the message as JSON, or let Portside fill in an example, and invoke. You get the response, the status code and the trailers.', ['.response', null, 0], 'Pick a method, write the message as Jason, or let Portside fill in an example, and invoke. You get the response, the status code, and the trailers.');
   await p.click('.ws-msg-item:nth-child(2)');
   await p.click('.grpc-method-bar .dd');
   await p.click('.dd-menu [role=option]', 'Greeter / Count');
@@ -321,9 +321,9 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
 }
 
 async function main() {
-  console.log('Starting Dispatch and the demo servers…');
+  console.log('Starting Portside and the demo servers…');
   procs.push(spawn(process.execPath, ['scripts/demo-servers.mjs', String(DEMO)], { cwd: root, stdio: 'ignore' }));
-  const server = spawn(process.execPath, ['server/index.js'], { cwd: root, env: { ...process.env, PORT: String(PORT), DISPATCH_DATA: path.join(tmp, 'data'), DISPATCH_NO_DPAPI: '1' }, stdio: 'ignore' });
+  const server = spawn(process.execPath, ['server/index.js'], { cwd: root, env: { ...process.env, PORT: String(PORT), PORTSIDE_DATA: path.join(tmp, 'data'), PORTSIDE_NO_DPAPI: '1' }, stdio: 'ignore' });
   procs.push(server);
   for (let i = 0; i < 300 && !(await fetch(BASE + '/api/health').then((r) => r.ok, () => false)); i++) await sleep(100);
   process.stdout.write('Recording ');

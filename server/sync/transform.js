@@ -28,7 +28,7 @@ export const same = (a, b) => stable(a ?? null) === stable(b ?? null);
 
 /** Key for end-to-end encrypted secrets, from the workspace passphrase (bound to the remote workspace id). */
 export function e2eKey(passphrase, remoteId) {
-  return crypto.scryptSync(String(passphrase), 'dispatch-sync-e2e:' + remoteId, 32, { N: 16384, r: 8, p: 1 });
+  return crypto.scryptSync(String(passphrase), 'dispatch-sync-e2e:' + remoteId /* fixed salt from before the rename: changing it would make existing encrypted shares unreadable */, 32, { N: 16384, r: 8, p: 1 });
 }
 /** Deterministic (synthetic IV) so an unchanged secret gives the same ciphertext and is not re-pushed. */
 export function seal(key, plain) {

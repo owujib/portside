@@ -20,7 +20,7 @@ export const SHORTCUTS = [
     run: (s) => {
       // an open request editor validates first (like its Send button); other tabs send directly
       const detail = { tabId: s.activeTabId, handled: false };
-      window.dispatchEvent(new CustomEvent('dispatch:send', { detail }));
+      window.dispatchEvent(new CustomEvent('portside:send', { detail }));
       if (!detail.handled) s.send();
     },
   },
@@ -61,7 +61,7 @@ export const SHORTCUTS = [
     run: (s) => {
       const el = document.activeElement;
       if (!activeTab(s)?.result?.response || el?.closest?.('.cm-editor, input, textarea')) return false;
-      window.dispatchEvent(new Event('dispatch:find-response'));
+      window.dispatchEvent(new Event('portside:find-response'));
     },
   },
 ];

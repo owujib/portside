@@ -57,7 +57,7 @@ function sections(s, info) {
         { label: 'Paste', keys: 'mod+v', run: paste },
         { label: 'Select all', keys: 'mod+a', run: edit('selectAll') },
         { divider: true },
-        { label: 'Find in response', keys: 'mod+f', run: () => window.dispatchEvent(new Event('dispatch:find-response')), disabled: !active?.result?.response },
+        { label: 'Find in response', keys: 'mod+f', run: () => window.dispatchEvent(new Event('portside:find-response')), disabled: !active?.result?.response },
         { label: 'Search everything', keys: 'mod+k', run: () => s.openModal({ type: 'search' }) },
       ],
     },
@@ -114,8 +114,8 @@ export default function AppMenu() {
   const [, bump] = useState(0);
   useEffect(() => {
     const f = () => bump((n) => n + 1);
-    window.addEventListener('dispatch:zoom', f);
-    return () => window.removeEventListener('dispatch:zoom', f);
+    window.addEventListener('portside:zoom', f);
+    return () => window.removeEventListener('portside:zoom', f);
   }, []);
   const list = sections(useStore.getState(), info);
   const items = list[sec]?.items || [];

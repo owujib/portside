@@ -8,11 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 const PORT = 4300 + Math.floor(Math.random() * 400);
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-course-'));
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'portside-course-'));
 let server;
 
 before(async () => {
-  server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DISPATCH_DATA: dataDir, DISPATCH_NO_DPAPI: '1' }, stdio: 'ignore' });
+  server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), PORTSIDE_DATA: dataDir, PORTSIDE_NO_DPAPI: '1' }, stdio: 'ignore' });
   for (let i = 0; i < 300; i++) {
     if (await fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.ok, () => false)) return;
     await new Promise((r) => setTimeout(r, 100));

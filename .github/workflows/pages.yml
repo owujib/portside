@@ -1,10 +1,10 @@
-# Publishes the website (site/) with the HTML docs, screenshots and videos (docs/) to GitHub Pages.
+# Publishes the website (site/) and the HTML docs (docs/site, at /docs/) to GitHub Pages.
 # One-time setup: Settings › Pages › Source: GitHub Actions.
 name: Website
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'docs/**', '.github/workflows/pages.yml']
+    paths: ['site/**', 'docs/**', 'scripts/build-site.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,15 +21,14 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
-      - name: Assemble
-        run: |
-          mkdir -p _site/docs
-          cp -r site/. _site/
-          cp -r docs/site docs/images docs/video _site/docs/
-          touch _site/.nojekyll
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # website at /, docs at /docs/, their screenshots and videos at /images/ and /video/ (the same folder Netlify gets)
+      - run: node scripts/build-site.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: _site
+          path: build/website
       - id: deployment
         uses: actions/deploy-pages@v4

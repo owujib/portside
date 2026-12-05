@@ -10,12 +10,12 @@ import WebSocket, { WebSocketServer } from 'ws';
 
 const PORT = 4300 + Math.floor(Math.random() * 500);
 const BASE = `http://127.0.0.1:${PORT}`;
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-test-'));
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'portside-test-'));
 const TOKEN = 'test-token-' + Math.random().toString(36).slice(2);
 // every API call made by these tests carries the session token, like the desktop app window does
 const rawFetch = globalThis.fetch;
 globalThis.fetch = (url, opts = {}) =>
-  String(url).includes('/api/') ? rawFetch(url, { ...opts, headers: { ...(opts.headers || {}), 'x-dispatch-token': TOKEN } }) : rawFetch(url, opts);
+  String(url).includes('/api/') ? rawFetch(url, { ...opts, headers: { ...(opts.headers || {}), 'x-portside-token': TOKEN } }) : rawFetch(url, opts);
 let proc;
 let wid;
 let wsEcho;
@@ -42,7 +42,7 @@ const req = (partial) => ({
 });
 
 before(async () => {
-  proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DISPATCH_DATA: dataDir, DISPATCH_TOKEN: TOKEN, DISPATCH_NO_DPAPI: '1' }, stdio: 'pipe' });
+  proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), PORTSIDE_DATA: dataDir, PORTSIDE_TOKEN: TOKEN, PORTSIDE_NO_DPAPI: '1' }, stdio: 'pipe' });
   for (let i = 0; i < 300; i++) { // up to 30 s: a cold start on a busy machine can be slow
     try {
       if ((await fetch(BASE + '/api/health')).ok) break;
@@ -139,7 +139,7 @@ test('import Postman collection, run it via SSE runner, and serve examples from 
   assert.equal((await fetch(`${BASE}/mock/m1/nothing-here`)).status, 404);
 
   const exp = await json('GET', `/api/ws/${wid}/export/collection/${colId}`);
-  assert.equal(exp.info.name, 'Dispatch Demo');
+  assert.equal(exp.info.name, 'Portside Demo');
   assert.match(exp.info.schema, /v2\.1\.0/);
 });
 
@@ -188,7 +188,7 @@ test('response history is stored per request and restorable', async () => {
 });
 
 test('websocket relay forwards headers and messages', async () => {
-  const relay = new WebSocket(`ws://127.0.0.1:${PORT}/api/ws-relay`, { headers: { 'x-dispatch-token': TOKEN } });
+  const relay = new WebSocket(`ws://127.0.0.1:${PORT}/api/ws-relay`, { headers: { 'x-portside-token': TOKEN } });
   const msgs = [];
   await new Promise((r) => relay.on('open', r));
   relay.on('message', (m) => msgs.push(JSON.parse(m.toString())));
@@ -208,19 +208,19 @@ test('local API refuses requests without the session token, other origins and fo
   const wsList = BASE + '/api/workspaces';
   assert.equal((await rawFetch(wsList)).status, 401);
   assert.equal((await fetch(wsList)).status, 200);
-  assert.equal((await rawFetch(wsList, { headers: { 'x-dispatch-token': TOKEN, origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await rawFetch(wsList, { headers: { 'x-portside-token': TOKEN, origin: 'https://evil.example' } })).status, 403);
   const viaHost = await new Promise((resolve) =>
-    http.get({ host: '127.0.0.1', port: PORT, path: '/api/workspaces', headers: { host: 'attacker.example', 'x-dispatch-token': TOKEN } }, (r) => (r.resume(), resolve(r.statusCode)))
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/workspaces', headers: { host: 'attacker.example', 'x-portside-token': TOKEN } }, (r) => (r.resume(), resolve(r.statusCode)))
   );
   assert.equal(viaHost, 421);
   assert.equal((await rawFetch(BASE + '/api/health')).status, 200, 'health stays public for the single-instance check');
-  // the app window exchanges ?dispatch_token= for an HttpOnly cookie
-  const login = await rawFetch(BASE + '/?dispatch_token=' + TOKEN, { redirect: 'manual' });
+  // the app window exchanges ?portside_token= for an HttpOnly cookie
+  const login = await rawFetch(BASE + '/?portside_token=' + TOKEN, { redirect: 'manual' });
   assert.equal(login.status, 302);
   const cookie = login.headers.get('set-cookie');
   assert.match(cookie, /HttpOnly; SameSite=Strict/);
   assert.equal((await rawFetch(wsList, { headers: { cookie: cookie.split(';')[0] } })).status, 200);
-  assert.equal((await rawFetch(BASE + '/?dispatch_token=wrong', { redirect: 'manual' })).status, 401);
+  assert.equal((await rawFetch(BASE + '/?portside_token=wrong', { redirect: 'manual' })).status, 401);
   // websocket relay without token is rejected
   await assert.rejects(
     new Promise((resolve, reject) => {
@@ -381,7 +381,7 @@ test('vault: {{vault:name}} resolves only for allowed domains and is encrypted a
   assert.equal(body2.headers['x-key'], '{{vault:other}}');
   assert.ok(blocked.result.console.some((l) => /not one of its allowed domains/.test(l.message)));
   // the database never holds the secret in clear text
-  const dbFiles = fs.readdirSync(dataDir).filter((f) => f.startsWith('dispatch.db'));
+  const dbFiles = fs.readdirSync(dataDir).filter((f) => f.startsWith('portside.db'));
   const raw = dbFiles.map((f) => fs.readFileSync(path.join(dataDir, f)).toString('latin1')).join('');
   assert.ok(!raw.includes('VAULT-SECRET-9'));
   await json('PUT', '/api/vault', { secrets: [] });
@@ -426,7 +426,7 @@ test('settings: HTTP proxy with authentication and bypass list', async () => {
     q.pipe(up);
   });
   await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
-  const url = `http://dispatch-proxy-test.invalid:${target.address().port}/through?x=1`; // only reachable through the proxy
+  const url = `http://portside-proxy-test.invalid:${target.address().port}/through?x=1`; // only reachable through the proxy
   try {
     await json('PUT', '/api/settings', { proxy: { enabled: true, url: `http://127.0.0.1:${proxy.address().port}`, bypass: 'localhost', auth: { username: 'pu', password: 'pp' } } });
     const r = await json('POST', `/api/ws/${wid}/send`, { request: req({ url }) });
@@ -472,7 +472,7 @@ test('settings: custom CA and client certificate (mutual TLS)', async () => {
     await json('PUT', '/api/settings', { certificates: { ca: { path: path.resolve('test', 'fixtures', 'tls', 'ca.crt') }, clients: [{ host: 'localhost', cert: await upload('client.crt'), key: await upload('client.key') }] } });
     const ok = await json('POST', `/api/ws/${wid}/send`, { request: req({ url }) });
     assert.equal(ok.result.response?.status, 200, ok.result.error?.message);
-    assert.equal(JSON.parse(Buffer.from(ok.result.response.bodyBase64, 'base64').toString()).client, 'dispatch-client');
+    assert.equal(JSON.parse(Buffer.from(ok.result.response.bodyBase64, 'base64').toString()).client, 'portside-client');
   } finally {
     await json('PUT', '/api/settings', { certificates: { ca: null, clients: [] } });
     server.close();
