@@ -78,7 +78,13 @@ if (os === 'windows') {
   sh('ditto', [app, path.join(dmgDir, path.basename(app))]);
   fs.symlinkSync('/Applications', path.join(dmgDir, 'Applications'));
   file = `${name}-${pkg.version}-macos-${arch}.dmg`;
-  sh('hdiutil', ['create', '-volname', brand.productName, '-srcfolder', dmgDir, '-ov', '-format', 'UDZO', path.join(dist, file)]);
+  // hdiutil's own size guess can come out too small for a large binary ("No space left on device"): give it room
+  const bytes = (function size(p) {
+    const st = fs.lstatSync(p);
+    return st.isDirectory() ? fs.readdirSync(p).reduce((n, e) => n + size(path.join(p, e)), 0) : st.size;
+  })(dmgDir);
+  const mb = Math.ceil((bytes / 1048576) * 1.25) + 40;
+  sh('hdiutil', ['create', '-volname', brand.productName, '-srcfolder', dmgDir, '-fs', 'HFS+', '-size', `${mb}m`, '-ov', '-format', 'UDZO', path.join(dist, file)]);
 } else {
   const dirName = `${name}-${pkg.version}-linux-${arch}`;
   const dir = path.join(stage, dirName);
