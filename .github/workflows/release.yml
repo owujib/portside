@@ -1,0 +1,74 @@
+# Builds the desktop app for Windows, macOS and Linux and publishes a GitHub Release.
+#   git tag v2.4.0 && git push origin v2.4.0   -> builds and publishes the release
+#   Actions › Release › Run workflow            -> builds only (download them from the run's artifacts)
+# Each OS has to build its own app (it embeds that OS's Node.js), so every target runs on its own machine.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: windows-x64 }
+          - { os: macos-latest, target: macos-arm64 }
+          - { os: macos-15-intel, target: macos-x64 }
+          - { os: ubuntu-22.04, target: linux-x64 }
+          - { os: ubuntu-22.04-arm, target: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    name: build (${{ matrix.target }})
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/build-exe.js
+      - run: node scripts/package-release.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: release/dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '$0 ~ "^## " { if (p) exit; if (index($0, v)) { p=1; next } } p' CHANGELOG.md > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ## Downloads
+
+          | System | File |
+          | --- | --- |
+          | Windows 10/11 | `Dispatch-*-windows-x64.exe` |
+          | macOS, Apple silicon | `Dispatch-*-macos-arm64.dmg` |
+          | macOS, Intel | `Dispatch-*-macos-x64.dmg` |
+          | Linux x64 / arm64 | `Dispatch-*-linux-x64.tar.gz` / `Dispatch-*-linux-arm64.tar.gz` |
+
+          The apps aren't signed yet, so Windows and macOS show a warning the first time you open them.
+          See the [install notes](https://owujib.github.io/self-rest/#install). Checksums are in `SHA256SUMS.txt`.
+          NOTES
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Dispatch ${{ github.ref_name }}
+          body_path: notes.md
+          files: dist/*

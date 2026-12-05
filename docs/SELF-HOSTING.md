@@ -265,6 +265,15 @@ The image runs as an unprivileged user, keeps its data in the `dispatch-sync-dat
 It serves plain HTTP on port 4800: put the reverse proxy from [6.4](#64-https) in front of it, or mount a
 certificate and set `SYNC_TLS_CERT` / `SYNC_TLS_KEY`.
 
+No need to build it yourself: each release also publishes the image to GitHub's container registry, for
+`linux/amd64` and `linux/arm64`:
+
+```bash
+docker run -d --name dispatch-sync --restart unless-stopped -p 4800:4800 \
+  -e SYNC_SETUP_TOKEN="$(openssl rand -hex 16)" -v dispatch-sync-data:/data ghcr.io/owujib/dispatch-sync:latest
+docker inspect dispatch-sync --format '{{range .Config.Env}}{{println .}}{{end}}' | grep SYNC_SETUP_TOKEN   # the token you'll need
+```
+
 ### 6.3 Option 2: Node.js and systemd
 
 ```bash

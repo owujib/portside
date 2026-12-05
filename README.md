@@ -1,4 +1,38 @@
-# Dispatch
+<p align="center"><img src="site/icon.png" width="80" alt=""></p>
+
+<h1 align="center">Dispatch</h1>
+
+<p align="center"><b>The API client that stays on your machine.</b><br>Free and open source. Postman-compatible collections and scripts, gRPC, MQTT, Socket.IO, mock servers and a runner. No account, no cloud.</p>
+
+<p align="center">
+  <a href="https://github.com/owujib/self-rest/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/owujib/self-rest?color=ff6c37"></a>
+  <a href="https://github.com/owujib/self-rest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/owujib/self-rest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-555">
+</p>
+
+<p align="center">
+  <a href="https://owujib.github.io/self-rest/"><b>Website</b></a> ·
+  <a href="https://owujib.github.io/self-rest/#download"><b>Download</b></a> ·
+  <a href="docs/USER-GUIDE.md">User guide</a> ·
+  <a href="docs/PRO-COURSE.md">Video course</a>
+</p>
+
+![Dispatch showing a request and its JSON response](docs/images/03-request-response.png)
+
+## Download
+
+| System | Download |
+| --- | --- |
+| Windows 10 and 11 | [Dispatch-windows-x64.exe](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-windows-x64.exe) |
+| macOS, Apple silicon | [Dispatch-macos-arm64.dmg](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-macos-arm64.dmg) |
+| macOS, Intel | [Dispatch-macos-x64.dmg](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-macos-x64.dmg) |
+| Linux x64 | [Dispatch-linux-x64.tar.gz](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-linux-x64.tar.gz) |
+| Linux arm64 | [Dispatch-linux-arm64.tar.gz](https://github.com/owujib/self-rest/releases/latest/download/Dispatch-linux-arm64.tar.gz) |
+
+The apps aren't code-signed yet, so Windows and macOS warn you the first time you open one: on Windows click *More info › Run anyway*; on macOS use *System Settings › Privacy & Security › Open Anyway*. The app window uses a Chromium-based browser you already have (Edge, Chrome, Chromium or Brave). Checksums are on the [releases page](https://github.com/owujib/self-rest/releases).
+
+## What it is
 
 A self-hosted API client in the spirit of Postman (version 2). Runs entirely on your machine: a Node server sends the requests (no CORS limits, real timings, cookies, proxies, client certificates) and a React UI in your browser. There is no cloud and no account; an optional sync server you host yourself can share workspaces with a team (see [docs/SYNC.md](docs/SYNC.md)). Data is stored in a local SQLite database under `./data`, with secrets encrypted.
 
@@ -238,5 +272,15 @@ docs/USER-GUIDE.md, SELF-HOSTING.md, CUSTOMIZING.md   Guides (screenshots in doc
 branding.json      Product name, colours, icon for builds
 bin/cli.js     Command-line runner
 test/          node:test unit and end-to-end tests  (npm test)
-examples/      Demo collection
+examples/      Demo collection, OpenAPI specs
+site/          The website (GitHub Pages), served locally with npm run site
+.github/       CI, release builds for every OS, the sync server image, website deploy
 ```
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up the code and run the tests, and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
+
+## License
+
+[MIT](LICENSE)

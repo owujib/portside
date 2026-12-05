@@ -18,7 +18,9 @@
     "docs:screenshots": "node scripts/docs-screenshots.mjs",
     "docs:site": "node scripts/build-docs-site.mjs",
     "docs:video": "node scripts/course-video.mjs",
-    "docs:video2": "node scripts/whats-new-video.mjs"
+    "docs:video2": "node scripts/whats-new-video.mjs",
+    "site": "node scripts/serve-site.mjs",
+    "package": "node scripts/package-release.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",
@@ -62,6 +64,6 @@
   "engines": {
     "node": ">=22.13"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "author": "Dispatch"
 }

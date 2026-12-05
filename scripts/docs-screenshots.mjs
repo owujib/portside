@@ -322,6 +322,12 @@ async function main() {
   await p.click('.btn-send', 'Send');
   await p.waitFor("document.body.innerText.includes('200 OK')");
   await p.shot('03-request-response');
+  // the same screen in the light theme, for the website's dark/light slider
+  if (!only || only.has('03-request-response-light')) {
+    await p.click('[title="Toggle theme"]');
+    await p.shot('03-request-response-light');
+    await p.click('[title="Toggle theme"]');
+  }
   await tab(p, 'Test Results');
   await p.shot('04-test-results');
   await tab(p, 'Body');

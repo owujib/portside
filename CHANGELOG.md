@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Downloads for every system
+- Dispatch is now open source under the **MIT license** (`LICENSE`).
+- Ready-made apps for **Windows** (x64 .exe), **macOS** (Apple silicon and Intel .dmg with `Dispatch.app`) and **Linux**
+  (x64 and arm64 .tar.gz with an `install.sh` that adds it to the app menu), built by GitHub Actions on each version tag
+  and published with SHA-256 checksums. `scripts/package-release.mjs` (`npm run package`) makes the download for the
+  system you're on after `npm run build:exe`.
+- The sync server image is published to GitHub's container registry (`ghcr.io/owujib/dispatch-sync`, amd64 and arm64).
+- CI runs the tests on Windows, macOS and Linux for every push and pull request.
+
+### Website
+- A project website in `site/` (deployed to GitHub Pages with the HTML docs and videos): features with screenshots,
+  protocol tabs, a dark/light comparison slider, a download button for the visitor's system, install steps and an FAQ.
+  `npm run site` serves it locally; `scripts/site-images.mjs` renders its social preview image.
+- `CONTRIBUTING.md`, `SECURITY.md`, issue forms and a pull request template.
+
 ### Docs
 - Part 2 of the video course, *What's new* (`docs/video/dispatch-whats-new.webm`, `npm run docs:video2`): OpenAPI
   import and contract checks, updating a collection from a newer spec, export to OpenAPI, Socket.IO, MQTT and gRPC,

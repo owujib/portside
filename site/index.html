@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dispatch: the API client that stays on your machine</title>
+  <meta name="description" content="A free, open-source API client for Windows, macOS and Linux. Runs Postman collections and pm scripts, speaks HTTP, GraphQL, WebSocket, Socket.IO, MQTT and gRPC, and keeps your data on your computer. No account.">
+  <meta name="theme-color" content="#161616">
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Dispatch: the API client that stays on your machine">
+  <meta property="og:description" content="Free and open source. Postman-compatible collections and scripts, gRPC, MQTT, Socket.IO, mock servers and a runner. No account, no cloud.">
+  <meta property="og:image" content="https://owujib.github.io/self-rest/og.png">
+  <meta property="og:url" content="https://owujib.github.io/self-rest/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" id="top">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top"><img src="icon.png" alt="" width="26" height="26"> Dispatch</a>
+    <nav class="links" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#protocols">Protocols</a>
+      <a href="#data">Your data</a>
+      <a href="#teams">Teams</a>
+      <a href="#developers">Developers</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/owujib/self-rest" class="gh"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+    </nav>
+    <a class="btn btn-sm" href="#download">Download</a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- HERO -->
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow"><span class="dot"></span> Free and open source · <a href="https://github.com/owujib/self-rest/releases/latest">What's new in <span data-version>2.3.0</span></a></p>
+    <h1>Your API client.<br><span class="accent">On your machine.</span></h1>
+    <p class="lede">Dispatch sends, tests and automates API requests like the tools you know, runs your Postman collections and scripts as they are, and keeps every request, token and response on your computer. No account. No cloud. Nothing to sign up for.</p>
+    <div class="cta" data-download-cta>
+      <a class="btn btn-lg" data-primary href="https://github.com/owujib/self-rest/releases/latest">
+        <span data-os-icon></span><span data-primary-label>Download</span>
+      </a>
+      <a class="btn btn-lg btn-ghost" href="https://github.com/owujib/self-rest">View on GitHub</a>
+    </div>
+    <p class="meta"><span data-primary-meta>Windows · macOS · Linux</span> · <a href="#download">Other systems</a> · MIT license</p>
+
+    <figure class="shot hero-shot">
+      <img src="shots/request.png" width="1440" height="900" alt="Dispatch showing a GET request to a payments API with query parameters and a pretty-printed JSON response">
+    </figure>
+
+    <ul class="props">
+      <li><b>Free, for real</b><span>MIT licensed. No tiers, no seats, no request limits.</span></li>
+      <li><b>Postman compatible</b><span>Import collections and environments. <code>pm.*</code> scripts run unchanged.</span></li>
+      <li><b>Local first</b><span>One SQLite file on your disk, secrets encrypted, works offline.</span></li>
+      <li><b>One file to run</b><span>A single app for Windows, macOS and Linux. Nothing to install.</span></li>
+    </ul>
+  </div>
+</section>
+
+<div class="ticker" aria-hidden="true">
+  <div class="ticker-track">
+    <span>HTTP</span><i>✦</i><span>GraphQL</span><i>✦</i><span>WebSocket</span><i>✦</i><span>Socket.IO</span><i>✦</i><span>MQTT</span><i>✦</i><span>gRPC</span><i>✦</i><span>pm.* scripts</span><i>✦</i><span>Collection runner</span><i>✦</i><span>Mock servers</span><i>✦</i><span>Monitors</span><i>✦</i><span>OpenAPI</span><i>✦</i><span>OAuth 2.0</span><i>✦</i><span>Change requests</span><i>✦</i><span>CLI for CI</span><i>✦</i>
+    <span>HTTP</span><i>✦</i><span>GraphQL</span><i>✦</i><span>WebSocket</span><i>✦</i><span>Socket.IO</span><i>✦</i><span>MQTT</span><i>✦</i><span>gRPC</span><i>✦</i><span>pm.* scripts</span><i>✦</i><span>Collection runner</span><i>✦</i><span>Mock servers</span><i>✦</i><span>Monitors</span><i>✦</i><span>OpenAPI</span><i>✦</i><span>OAuth 2.0</span><i>✦</i><span>Change requests</span><i>✦</i><span>CLI for CI</span><i>✦</i>
+  </div>
+</div>
+
+<!-- FEATURES -->
+<section id="features" class="section">
+  <div class="wrap">
+
+    <article class="feature">
+      <div class="copy">
+        <p class="kicker">Requests <kbd>Ctrl</kbd><kbd>Enter</kbd></p>
+        <h2>Every request, the way you'd expect.</h2>
+        <p>Params that stay in sync with the URL, every body type, a dozen auth methods with inheritance from folders and collections, and <code>{{variables}}</code> you can hover to see and edit. Paste a cURL command into the URL bar and it becomes a request.</p>
+        <ul class="ticks">
+          <li>Requests are sent by Dispatch, not a browser, so there are no CORS errors</li>
+          <li>Timeline with DNS, TCP, TLS and first-byte timings</li>
+          <li>Code snippets in 15 languages</li>
+        </ul>
+      </div>
+      <figure class="shot"><img loading="lazy" src="shots/request.png" width="1440" height="900" alt="A request with params and a JSON response"></figure>
+    </article>
+
+    <article class="feature flip">
+      <div class="copy">
+        <p class="kicker">Scripts and tests</p>
+        <h2>Bring your scripts. They already work.</h2>
+        <p>Pre-request and test scripts use the same <code>pm</code> API as Postman: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.sendRequest</code>, <code>pm.environment</code>, visualizers and all. Errors point at the script and the line.</p>
+        <ul class="ticks">
+          <li>lodash, crypto-js, chai, ajv and more built in</li>
+          <li>Scripts run in a sandboxed process that can't touch your files</li>
+        </ul>
+      </div>
+      <figure class="shot"><img loading="lazy" src="shots/tests.png" width="1440" height="900" alt="Test results for a request, all passing"></figure>
+    </article>
+
+    <article class="feature">
+      <div class="copy">
+        <p class="kicker">Runner and CLI</p>
+        <h2>Run the whole collection. Or run it in CI.</h2>
+        <p>Pick a folder, an environment and a CSV or JSON data file, then watch the results stream in. The same run works from the command line, so your pipeline tests what you tested.</p>
+        <div class="term small">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <pre><code><span class="prompt">$</span> npx dispatch run payments.postman_collection.json \
+    -e staging.json --reporter-json results.json</code></pre>
+        </div>
+      </div>
+      <figure class="shot"><img loading="lazy" src="shots/runner.png" width="1440" height="900" alt="The collection runner with six requests and seven passing tests"></figure>
+    </article>
+
+    <article class="feature flip">
+      <div class="copy">
+        <p class="kicker">Mock servers and monitors</p>
+        <h2>Fake the API before it exists.</h2>
+        <p>Save an example response, and Dispatch serves it from a local mock URL, matched by method and path. Monitors run a collection on a schedule and chart how response times change.</p>
+      </div>
+      <figure class="shot"><img loading="lazy" src="shots/mock.png" width="1440" height="900" alt="A mock server with its URL and mocked endpoints"></figure>
+    </article>
+
+  </div>
+</section>
+
+<!-- PROTOCOLS -->
+<section id="protocols" class="section alt">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">New in 2.3</p>
+      <h2>Not just REST.</h2>
+      <p>Connection requests speak WebSocket, Socket.IO, MQTT and gRPC, saved next to your HTTP requests in the same collection.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Protocols">
+      <button role="tab" aria-selected="true" data-tab="grpc">gRPC</button>
+      <button role="tab" aria-selected="false" data-tab="socketio">Socket.IO</button>
+      <button role="tab" aria-selected="false" data-tab="mqtt">MQTT &amp; WebSocket</button>
+    </div>
+    <div class="tab-panels">
+      <div class="tab-panel" data-panel="grpc">
+        <figure class="shot"><img loading="lazy" src="shots/grpc.png" width="1440" height="900" alt="A gRPC server-streaming call returning five messages"></figure>
+        <p>Load services from server reflection or <code>.proto</code> files, write messages as JSON, and call unary or streaming methods with metadata and deadlines.</p>
+      </div>
+      <div class="tab-panel" data-panel="socketio" hidden>
+        <figure class="shot"><img loading="lazy" src="shots/socketio.png" width="1440" height="900" alt="A Socket.IO connection sending an event and receiving an acknowledgement"></figure>
+        <p>Socket.IO v2 to v4 with namespaces, auth payloads and events that ask for an acknowledgement. Everything sent and received shows up in order.</p>
+      </div>
+      <div class="tab-panel" data-panel="mqtt" hidden>
+        <figure class="shot"><img loading="lazy" src="shots/mqtt.png" width="1440" height="900" alt="An MQTT connection publishing to a sensors topic"></figure>
+        <p>MQTT 3.1.1 over TCP, TLS or WebSocket with QoS 0 to 2, retained messages, wildcard subscriptions and a last will. Plain WebSockets with headers, subprotocols and saved messages. GraphQL with schema fetching, too.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- OPENAPI -->
+<section class="section">
+  <div class="wrap">
+    <article class="feature">
+      <div class="copy">
+        <p class="kicker">OpenAPI</p>
+        <h2>Your spec, kept in the loop.</h2>
+        <p>Import an OpenAPI 3 or Swagger 2 spec and every operation becomes a request. Responses are checked against the spec as contract tests. When version 1.1 ships, you see exactly what will change, and your own edits stay.</p>
+        <ul class="ticks">
+          <li>Export any collection back to OpenAPI 3, even one built by hand</li>
+          <li>Also imports Postman, Insomnia, HAR and cURL</li>
+        </ul>
+      </div>
+      <figure class="shot"><img loading="lazy" src="shots/openapi-update.png" width="1440" height="900" alt="A preview of updating a collection from a newer OpenAPI spec"></figure>
+    </article>
+  </div>
+</section>
+
+<!-- TEAMS -->
+<section id="teams" class="section alt">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">Teams, on your own server</p>
+      <h2>Share with your team. Not with a vendor.</h2>
+      <p>Dispatch works alone. When you want to share, run the small sync server yourself, on a laptop, a VM or Docker, and invite your team.</p>
+    </div>
+    <div class="duo">
+      <figure class="shot"><img loading="lazy" src="shots/change-request.png" width="1440" height="900" alt="A change request with a side-by-side diff, ready to merge"></figure>
+      <figure class="shot"><img loading="lazy" src="shots/sync.png" width="1440" height="900" alt="Sync settings for a workspace linked to a self-hosted server"></figure>
+    </div>
+    <div class="grid3">
+      <div class="card"><b>Forks and change requests</b><p>Fork a collection, change it, propose it. Reviewers see a side-by-side diff, comment and merge, item by item.</p></div>
+      <div class="card"><b>Organizations and roles</b><p>Teams, private-by-default workspaces and per-workspace roles, with history and conflict resolution.</p></div>
+      <div class="card"><b>Secrets stay yours</b><p>Secret values never leave your computer, unless you turn on end-to-end encrypted sharing with a passphrase.</p></div>
+    </div>
+    <div class="term">
+      <div class="term-bar"><span></span><span></span><span></span><em>sync server, one command</em><button class="copy-btn" data-copy="docker run -d --name dispatch-sync -p 4800:4800 -e SYNC_SETUP_TOKEN=choose-a-secret -v dispatch-sync:/data ghcr.io/owujib/dispatch-sync:latest">Copy</button></div>
+      <pre><code><span class="prompt">$</span> docker run -d --name dispatch-sync -p 4800:4800 \
+    -e SYNC_SETUP_TOKEN=choose-a-secret \
+    -v dispatch-sync:/data ghcr.io/owujib/dispatch-sync:latest</code></pre>
+    </div>
+    <p class="center muted">Pick your own setup token: you'll need it to create the first account. <a class="link" href="docs/site/self-hosting.html">Read the self-hosting guide →</a></p>
+  </div>
+</section>
+
+<!-- THEMES -->
+<section class="section">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">Light and dark</p>
+      <h2>Easy on the eyes, day or night.</h2>
+      <p>Drag the handle to compare.</p>
+    </div>
+    <div class="compare" data-compare style="--pos:50%">
+      <img src="shots/request.png" width="1440" height="900" alt="Dispatch in the dark theme" loading="lazy">
+      <img src="shots/light.png" width="1440" height="900" alt="Dispatch in the light theme" loading="lazy" class="top">
+      <input type="range" min="0" max="100" value="50" aria-label="Compare dark and light themes">
+      <span class="handle" aria-hidden="true"></span>
+    </div>
+  </div>
+</section>
+
+<!-- DATA -->
+<section id="data" class="section alt">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">Your data</p>
+      <h2>Your requests are nobody's business.</h2>
+      <p>API clients see your tokens, your customers' data and your unreleased endpoints. Dispatch keeps all of it on your computer.</p>
+    </div>
+    <ul class="list2">
+      <li><b>No account</b>Open it and start. There's no sign-in, ever.</li>
+      <li><b>No telemetry</b>Nothing is sent anywhere except the requests you make.</li>
+      <li><b>One file</b>Everything lives in a single SQLite database you can back up or move.</li>
+      <li><b>Encrypted secrets</b>Secrets, tokens, history and responses are encrypted with AES-256-GCM.</li>
+      <li><b>Daily backups</b>Automatic backups, restored from Settings in two clicks.</li>
+      <li><b>Export anytime</b>Postman v2.1, OpenAPI 3 or a full workspace backup.</li>
+      <li><b>Works offline</b>Test local and internal APIs with no internet at all.</li>
+      <li><b>Open source</b>Read every line that touches your data, or change it.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- REST -->
+<section class="section">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">And the rest</p>
+      <h2>Everything else you reach for.</h2>
+    </div>
+    <div class="grid4">
+      <div class="tile"><b>Environments</b><p>Initial and current values, secret variables and a quick look.</p></div>
+      <div class="tile"><b>OAuth 2.0</b><p>PKCE, client credentials and more, with automatic refresh.</p></div>
+      <div class="tile"><b>Vault</b><p><code>{{vault:key}}</code> secrets, encrypted on this computer.</p></div>
+      <div class="tile"><b>History</b><p>Every request by day, searchable, one click to reopen.</p></div>
+      <div class="tile"><b>Compare responses</b><p>Keep the last ten and diff two side by side.</p></div>
+      <div class="tile"><b>JSONPath filter</b><p>Search and filter big responses in place.</p></div>
+      <div class="tile"><b>Ctrl+K search</b><p>Jump to any request, folder or environment.</p></div>
+      <div class="tile"><b>Generated docs</b><p>Markdown docs for every collection and folder.</p></div>
+      <div class="tile"><b>Proxies and certs</b><p>HTTP proxies, custom CAs and client certificates.</p></div>
+      <div class="tile"><b>Cookie manager</b><p>See, add and delete cookies per domain.</p></div>
+      <div class="tile"><b>Your brand</b><p>Rename it, recolor it, set company defaults.</p></div>
+      <div class="tile"><b>Keyboard first</b><p>Shortcuts for sending, tabs, the tree and more.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- VIDEOS -->
+<section class="section alt" id="learn">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">Learn it in minutes</p>
+      <h2>Watch it work.</h2>
+      <p>Two narrated video tutorials, recorded from the real app.</p>
+    </div>
+    <div class="duo">
+      <figure class="video">
+        <video controls preload="none" poster="shots/runner.png" src="docs/video/dispatch-pro-course.webm"></video>
+        <figcaption><b>Part 1: the pro course</b> Requests, variables, auth, scripts, the runner, mocks and sync.</figcaption>
+      </figure>
+      <figure class="video">
+        <video controls preload="none" poster="shots/grpc.png" src="docs/video/dispatch-whats-new.webm"></video>
+        <figcaption><b>Part 2: what's new</b> OpenAPI, Socket.IO, MQTT, gRPC, forks and change requests.</figcaption>
+      </figure>
+    </div>
+    <p class="center"><a class="link" href="docs/site/">Read the user guide →</a></p>
+  </div>
+</section>
+
+<!-- DEVELOPERS -->
+<section id="developers" class="section">
+  <div class="wrap two">
+    <div>
+      <p class="kicker">For developers</p>
+      <h2>Build it yourself in a minute.</h2>
+      <p>All you need is Node.js 22.13 or newer. One command builds the single-file desktop app for the system you're on, with the server and UI inside.</p>
+      <div class="chips">
+        <span>Rename and recolor it</span><span>Set company defaults</span><span>Add a protocol</span><span>Run it as a web app</span>
+      </div>
+      <p><a class="btn btn-ghost" href="https://github.com/owujib/self-rest/blob/main/CONTRIBUTING.md">How to contribute</a></p>
+    </div>
+    <div class="term">
+      <div class="term-bar"><span></span><span></span><span></span><em>terminal</em><button class="copy-btn" data-copy="git clone https://github.com/owujib/self-rest.git dispatch && cd dispatch && npm install && npm run build:exe">Copy</button></div>
+      <pre><code><span class="prompt">$</span> git clone https://github.com/owujib/self-rest.git dispatch
+<span class="prompt">$</span> cd dispatch &amp;&amp; npm install
+<span class="prompt">$</span> npm run build:exe
+<span class="out">▸ Building UI
+▸ Bundling server
+▸ Creating single-executable blob
+▸ Done: release/Dispatch.exe</span>
+
+<span class="prompt">$</span> npm run dev   <span class="out"># or hack on it with hot reload</span></code></pre>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section id="faq" class="section alt">
+  <div class="wrap narrow">
+    <div class="head">
+      <p class="kicker">FAQ</p>
+      <h2>Good questions.</h2>
+    </div>
+    <details>
+      <summary>Is it really free?</summary>
+      <p>Yes. Dispatch is MIT licensed, with no paid tier, no seat limits and no request limits. The sync server is free too, because you run it.</p>
+    </details>
+    <details>
+      <summary>Why does Windows or macOS warn me the first time?</summary>
+      <p>The apps aren't code-signed yet, so your system doesn't know who made them. On <b>Windows</b>, click <i>More info</i> › <i>Run anyway</i> in the SmartScreen box. On <b>macOS</b>, open the app once, then go to <i>System Settings › Privacy &amp; Security</i> and click <i>Open Anyway</i>. You only do this once. If you'd rather not, <a href="#developers">build it yourself</a> from source.</p>
+    </details>
+    <details>
+      <summary>Can I import my Postman collections?</summary>
+      <p>Yes: collections (v2.0 and v2.1), environments, globals and full data dumps. Scripts written for Postman's <code>pm</code> API run as they are. You can export back to Postman v2.1 at any time.</p>
+    </details>
+    <details>
+      <summary>What does it need to run?</summary>
+      <p>Windows 10 or 11, macOS 13.5 or later, or a 64-bit Linux with glibc 2.28 or newer (Ubuntu 20.04, Debian 10, Fedora 29 and later). The app window is drawn by a Chromium-based browser you already have (Edge, Chrome, Chromium or Brave), in its own app window. Windows always has Edge. On macOS and Linux, if none is installed, Dispatch opens in your default browser instead.</p>
+    </details>
+    <details>
+      <summary>Where is my data?</summary>
+      <p>In one folder on your computer: <code>%APPDATA%\Dispatch\data</code> on Windows, <code>~/Library/Application Support/Dispatch/data</code> on macOS and <code>~/.local/share/Dispatch/data</code> on Linux. App menu › File › Open data folder takes you there.</p>
+    </details>
+    <details>
+      <summary>Does it phone home?</summary>
+      <p>No. There's no telemetry, no analytics, no account and no update check. The only network traffic is the requests you send, and sync if you set up your own server.</p>
+    </details>
+    <details>
+      <summary>Can my team use it?</summary>
+      <p>Yes. Run the <a href="docs/site/self-hosting.html">sync server</a> on your own machine or in Docker, and share workspaces with organizations, teams and roles. Companies can also pre-configure the app for everyone with a defaults file.</p>
+    </details>
+    <details>
+      <summary>Does it update itself?</summary>
+      <p>Not yet. Watch the <a href="https://github.com/owujib/self-rest/releases">releases</a> on GitHub (Watch › Custom › Releases) to hear about new versions. Your data carries over when you replace the app.</p>
+    </details>
+    <p class="center muted">Something else? <a class="link" href="https://github.com/owujib/self-rest/issues">Ask on GitHub</a></p>
+  </div>
+</section>
+
+<!-- DOWNLOAD -->
+<section id="download" class="section final">
+  <div class="wrap">
+    <img src="icon.png" alt="" width="72" height="72" class="final-icon">
+    <h2>Give your APIs a home.</h2>
+    <p class="lede">Version <span data-version>2.3.0</span> · free · no account</p>
+    <div class="dl-grid">
+      <a class="dl" data-os="windows" href="https://github.com/owujib/self-rest/releases/latest/download/Dispatch-windows-x64.exe">
+        <span class="os">Windows</span><span class="sub">10 and 11 · x64 · .exe</span>
+      </a>
+      <a class="dl" data-os="mac-arm" href="https://github.com/owujib/self-rest/releases/latest/download/Dispatch-macos-arm64.dmg">
+        <span class="os">macOS</span><span class="sub">Apple silicon · .dmg</span>
+      </a>
+      <a class="dl" data-os="mac-intel" href="https://github.com/owujib/self-rest/releases/latest/download/Dispatch-macos-x64.dmg">
+        <span class="os">macOS</span><span class="sub">Intel · .dmg</span>
+      </a>
+      <a class="dl" data-os="linux" href="https://github.com/owujib/self-rest/releases/latest/download/Dispatch-linux-x64.tar.gz">
+        <span class="os">Linux</span><span class="sub">x64 · .tar.gz</span>
+      </a>
+      <a class="dl" data-os="linux-arm" href="https://github.com/owujib/self-rest/releases/latest/download/Dispatch-linux-arm64.tar.gz">
+        <span class="os">Linux</span><span class="sub">arm64 · .tar.gz</span>
+      </a>
+    </div>
+    <p class="muted"><a href="https://github.com/owujib/self-rest/releases">All releases and checksums</a> · Rather build it? <a href="#developers">Build from source</a></p>
+
+    <div class="install" id="install">
+      <h3>Installing</h3>
+      <div class="tabs small" role="tablist" aria-label="Install steps">
+        <button role="tab" aria-selected="true" data-tab="i-win">Windows</button>
+        <button role="tab" aria-selected="false" data-tab="i-mac">macOS</button>
+        <button role="tab" aria-selected="false" data-tab="i-linux">Linux</button>
+      </div>
+      <div class="tab-panels">
+        <ol class="steps tab-panel" data-panel="i-win">
+          <li><b>Download</b>Save <code>Dispatch-windows-x64.exe</code> anywhere, for example your Desktop. There's nothing to install.</li>
+          <li><b>Open it once</b>If SmartScreen appears, click <i>More info</i>, then <i>Run anyway</i>.</li>
+          <li><b>Move in</b>Click <i>Import</i> to bring your Postman collections, or start a new one.</li>
+        </ol>
+        <ol class="steps tab-panel" data-panel="i-mac" hidden>
+          <li><b>Install</b>Open the .dmg and drag Dispatch to Applications.</li>
+          <li><b>Open it once</b>If macOS says it can't check the app, go to <i>System Settings › Privacy &amp; Security</i> and click <i>Open Anyway</i>.</li>
+          <li><b>Move in</b>Click <i>Import</i> to bring your Postman collections, or start a new one.</li>
+        </ol>
+        <ol class="steps tab-panel" data-panel="i-linux" hidden>
+          <li><b>Unpack</b><code>tar -xzf Dispatch-linux-x64.tar.gz</code></li>
+          <li><b>Install</b>Run <code>./install.sh</code> inside the folder to add it to your app menu, or just run <code>./Dispatch</code>.</li>
+          <li><b>Move in</b>Click <i>Import</i> to bring your Postman collections, or start a new one.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap foot-in">
+    <span class="brand small"><img src="icon.png" alt="" width="20" height="20"> Dispatch · free software under the MIT license</span>
+    <nav>
+      <a href="https://github.com/owujib/self-rest">GitHub</a>
+      <a href="https://github.com/owujib/self-rest/releases">Releases</a>
+      <a href="docs/site/">Docs</a>
+      <a href="https://github.com/owujib/self-rest/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/owujib/self-rest/blob/main/LICENSE">License</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
